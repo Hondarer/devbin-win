@@ -161,7 +161,7 @@ ZIP のルートには `rg.exe` のほか、補完スクリプト (`complete`)�
 
 - **用途**: ソースツリーの文字列検索
 - **配置ファイル**: `bin\rg.exe`
-- **バージョン**: 15.2.0
+- **バージョン**: 16.0.0
 - **プロジェクト**: [BurntSushi/ripgrep](https://github.com/BurntSushi/ripgrep)
 
 ### cloc について

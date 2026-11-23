@@ -154,12 +154,12 @@ Describe "packages.psd1" {
         @($values.Keys).Count | Should Be 1
     }
 
-    It "rg は bin 直下へ 15.2.0 の実行ファイルを置く" {
+    It "rg は bin 直下へ 16.0.0 の実行ファイルを置く" {
         $rg = $packages | Where-Object { $_.ShortName -eq "rg" }
         $rg.Name | Should Be "ripgrep"
         $rg.ExtractStrategy | Should Be "Subdirectory"
         $rg.ExtractPath | Should Be ""
-        $rg.Version | Should Be "15.2.0"
+        $rg.Version | Should Be "16.0.0"
         $rg.MenuGroup | Should Be "品質・計測"
         ("rg.exe" -match $rg.FilePattern) | Should Be $true
         ("_rg.ps1" -match $rg.FilePattern) | Should Be $false
@@ -169,12 +169,12 @@ Describe "packages.psd1" {
         @($rg.PathDirs).Count | Should Be 0
         @($rg.DependsOn).Count | Should Be 0
         @($rg.EnvVars.Keys).Count | Should Be 0
-        ("ripgrep-15.2.0-x86_64-pc-windows-msvc.zip" -match $rg.ArchivePattern) | Should Be $true
-        ("ripgrep-15.2.0-x86_64-pc-windows-msvc.zip.sha256" -match $rg.ArchivePattern) | Should Be $false
-        ("ripgrep-15.2.0-aarch64-pc-windows-msvc.zip" -match $rg.ArchivePattern) | Should Be $false
-        ("ripgrep-15.2.0-i686-pc-windows-msvc.zip" -match $rg.ArchivePattern) | Should Be $false
-        ("ripgrep-15.2.0-x86_64-pc-windows-gnu.zip" -match $rg.ArchivePattern) | Should Be $false
-        $rg.DownloadUrl | Should Be "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip"
+        ("ripgrep-16.0.0-x86_64-pc-windows-msvc.zip" -match $rg.ArchivePattern) | Should Be $true
+        ("ripgrep-16.0.0-x86_64-pc-windows-msvc.zip.sha256" -match $rg.ArchivePattern) | Should Be $false
+        ("ripgrep-16.0.0-aarch64-pc-windows-msvc.zip" -match $rg.ArchivePattern) | Should Be $false
+        ("ripgrep-16.0.0-i686-pc-windows-msvc.zip" -match $rg.ArchivePattern) | Should Be $false
+        ("ripgrep-16.0.0-x86_64-pc-windows-gnu.zip" -match $rg.ArchivePattern) | Should Be $false
+        $rg.DownloadUrl | Should Be "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-pc-windows-msvc.zip"
     }
 
     It "nasm は bin 直下へ 3.02 の実行ファイルを置く" {

@@ -562,12 +562,12 @@
             Name = "ripgrep"
             ShortName = "rg"
             MenuGroup = "品質・計測"
-            Version = "15.2.0"
+            Version = "16.0.0"
             ArchivePattern = "^ripgrep-.*-x86_64-pc-windows-msvc\.zip$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = ""
             FilePattern = "^rg\.exe$"
-            DownloadUrl = "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip"
+            DownloadUrl = "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-pc-windows-msvc.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
