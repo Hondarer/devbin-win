@@ -22,7 +22,7 @@
 7. ZIP および MSI 形式のパッケージを `packages\vsbt` から読み込み、最終出力先 (`bin\vsbt`) に展開
 8. 不要なファイルを削除してサイズを最適化
 9. DIA SDK のフォルダー名を正規化 (`DIA%20SDK` → `DIA SDK`)
-10. 環境設定用のスクリプト (`Add-VSBT-Env-x64.cmd` と `Add-VSBT-Env-x64.ps1` など) を bin ディレクトリに生成
+10. 環境設定用のスクリプト (`Add-VSBT-Env-x64.cmd` と `Add-VSBT-Env-x64.ps1` など) を bin ディレクトリに生成 (`.cmd` は cmd.exe が LF のみのバッチを正しく解釈できないため、テンプレートが LF でも CRLF に変換して書き出す)
 11. **vswhere への登録** (`%ProgramData%\Microsoft\VisualStudio\Packages\_Instances\devbin-win\state.json` を作成)
 12. `temp_extract` フォルダーを削除 (キャッシュは `packages\vsbt` に保持)
 

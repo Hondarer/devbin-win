@@ -107,6 +107,14 @@ $MANIFEST_URL = if ($Preview) {
 
 $script:TotalDownload = 0
 
+# 改行を CRLF にそろえ、末尾を改行で終える
+# cmd.exe は LF のみのバッチを正しく解釈できない (ラベル、for ブロック等) ため、.cmd の書き出し時に使用する
+function ConvertTo-CrLfText {
+    param([string]$Text)
+
+    return ($Text -replace "`r?`n", "`r`n") + "`r`n"
+}
+
 # 環境設定スクリプトのテンプレートを読み込み、プレースホルダーを置換する
 # テンプレート定義ファイルは config/templates/vsbt-env.*.template を参照
 function Expand-VsbtTemplate {
@@ -842,6 +850,8 @@ try {
             -MsvcMajorMinor $msvcMajorMinor `
             -SdkVersion $selectedSdkVer
 
+        # cmd.exe は LF のみのバッチを誤解釈するため、CRLF で保存する (UTF-8 BOM なし)
+        $cmdContent = ConvertTo-CrLfText -Text $cmdContent
         $cmdPath = Join-Path $scriptDir "Add-VSBT-Env-$t.cmd"
         $utf8 = New-Object System.Text.UTF8Encoding $false
         [System.IO.File]::WriteAllText($cmdPath, $cmdContent, $utf8)

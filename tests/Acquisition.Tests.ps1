@@ -676,4 +676,22 @@ Describe "VSBT 環境スクリプトのテンプレート" {
         ($content -match 'set "TARGET_ARCH=arm64"') | Should Be $true
         ($content -match 'set "TARGET_SDK_VERSION=10\.0\.26100\.0"') | Should Be $true
     }
+
+    It "生成する .cmd の改行を CRLF にそろえ、末尾を改行で終える" {
+        $vsbtPath = Join-Path (Get-DevbinSubscriptsDir) "Setup-VSBT.ps1"
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($vsbtPath, [ref]$null, [ref]$null)
+        $functionAst = @($ast.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'ConvertTo-CrLfText'
+        }, $true)) | Select-Object -First 1
+        . ([scriptblock]::Create($functionAst.Extent.Text))
+
+        $result = ConvertTo-CrLfText -Text ("a`nb`r`nc")
+        $result | Should Be ("a`r`nb`r`nc`r`n")
+        ($result -match '(?<!\r)\n') | Should Be $false
+
+        # 書き出し処理が変換関数を通していること
+        $source = Get-Content $vsbtPath -Raw
+        ($source -match '(?s)\$cmdContent = ConvertTo-CrLfText.*?WriteAllText\(\$cmdPath') | Should Be $true
+    }
 }
