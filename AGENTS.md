@@ -5,9 +5,12 @@
 ## 共通ルール
 
 文字コードと改行コードは、次のとおり統一してください。
-Markdown (.md) は UTF-8 (BOM なし) かつ LF、PowerShell (.ps1 / .psm1 / .psd1) は UTF-8 with BOM かつ LF、バッチ (.cmd) は UTF-8 (BOM なし) かつ LF です。
+Markdown (.md) は UTF-8 (BOM なし) かつ LF、PowerShell (.ps1 / .psm1 / .psd1) は UTF-8 with BOM かつ LF、バッチ (.cmd) は UTF-8 (BOM なし) かつ CRLF です。
 PowerShell ファイルに BOM が付与されていない場合、Windows PowerShell 5.1 が日本語を誤って解釈します。
 cmd.exe は UTF-8 BOM を無視せず先頭コマンドの一部として読み込むため、`.cmd` に BOM を付与すると `@echo off` が `'ï»¿@echo'` と解釈されて実行に失敗します。
+.cmd を LF のみにすると、cmd.exe はラベル (`:label`) の解決や `goto` / `call :label`、複数行の `( ... )` ブロックを正しく処理できないことがあるため、.cmd は必ず CRLF とします。
+`.gitattributes` で `*.cmd text eol=crlf` を指定しており、リポジトリ内部は LF、チェックアウト時に CRLF へ変換されます。
+エージェントが .cmd を編集・新規作成する場合は、保存後に CRLF であることを確認してください (例: `file Manage-Bin.cmd` が `with CRLF line terminators` を示すこと)。
 
 AI エージェントによる調査・改修ステップおよび確認ステップにおけるパッケージ取得 (`Get-Packages.ps1` の実行、npm や pip 等による外部パッケージのダウンロード) は、ネットワーク権限やローカル権限の制約を回避するため、AI エージェントではなくユーザーへ実行を依頼してください。
 エージェントは必要なコマンドと期待される生成物を提示し、ユーザーによる実行後の出力およびファイル状態を確認してください。
