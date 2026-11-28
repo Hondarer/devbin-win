@@ -686,9 +686,7 @@ Describe "VSBT 環境スクリプトのテンプレート" {
         }, $true)) | Select-Object -First 1
         . ([scriptblock]::Create($functionAst.Extent.Text))
 
-        $result = ConvertTo-CrLfText -Text ("a`
-b`r`
-c")
+        $result = ConvertTo-CrLfText -Text ("a`nb`r`nc")
         $result | Should Be ("a`r`nb`r`nc`r`n")
         ($result -match '(?<!\r)\n') | Should Be $false
 
