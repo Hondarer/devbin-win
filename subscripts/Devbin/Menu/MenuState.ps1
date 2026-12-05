@@ -314,6 +314,11 @@ function Get-FontRegistryMatchState {
     return $result
 }
 
+# DisableIfSystemFiles の判定に使用するシステム ディレクトリ (通常は C:\Windows\System32) を返します。
+function Get-DevbinSystemDirectory {
+    return [Environment]::SystemDirectory
+}
+
 # メニュー状態ハッシュテーブルを初期化します。
 function Initialize-MenuState {
     param(
@@ -350,8 +355,10 @@ function Initialize-MenuState {
             if ($found -and $found.Source) {
                 $cmdPath = $found.Source
                 $isOwn = $absInstallDir -and $cmdPath.StartsWith($absInstallDir, [System.StringComparison]::OrdinalIgnoreCase)
-                # HOME 配下へ導入するコンポーネントは、PathDirs が指す導入先のコマンドを自身のものとして扱います。
-                if (-not $isOwn -and (Test-ComponentHomeRooted -PackageConfig $item)) {
+                # 公式の導入先 (HOME 配下や %LOCALAPPDATA%) へ導入するコンポーネントは、devbin-win が導入した (マニフェストに登録がある) 場合に限り、
+                # PathDirs が指す導入先のコマンドを自身のものとして扱います。登録が無ければ、公式インストーラーなどで導入された External です。
+                if (-not $isOwn -and (Test-ComponentOfficialRooted -PackageConfig $item) -and
+                    (Test-ComponentInstalled -Manifest $Manifest -ShortName $item.ShortName)) {
                     $rootDir = Get-ComponentRootDirectory -InstallDir $InstallDir -PackageConfig $item
                     $commandDir = Split-Path -Parent $cmdPath
                     foreach ($relativeDir in @($item.PathDirs)) {
@@ -369,6 +376,38 @@ function Initialize-MenuState {
             }
         } else {
             $disabled[$item.ShortName] = $false
+        }
+    }
+
+    # 無効化 (Disabled) 判定: 公式の導入先に実体があり、devbin-win の登録が無い場合に非活性化します。
+    # コマンドが PATH に無い (例: 別のターミナルで導入した直後) 場合も、公式の導入先のファイルで判定します。
+    foreach ($item in $items) {
+        if ($disabled[$item.ShortName]) { continue }
+        if (-not (Test-ComponentOfficialRooted -PackageConfig $item)) { continue }
+        if (Test-ComponentInstalled -Manifest $Manifest -ShortName $item.ShortName) { continue }
+
+        $rootDir = Get-ComponentRootDirectory -InstallDir $InstallDir -PackageConfig $item
+        $detectFiles = if ($item.ContainsKey("DetectFiles")) { @($item.DetectFiles | Where-Object { $_ }) } else { @() }
+        $existing = @($detectFiles | ForEach-Object { Join-Path $rootDir $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+        if ($existing.Count -gt 0) {
+            $disabled[$item.ShortName] = $true
+            $externalPaths[$item.ShortName] = $existing[0]
+        }
+    }
+
+    # 無効化 (Disabled) 判定: DisableIfSystemFiles 指定のファイルがすべてシステム ディレクトリ (System32) にある場合に非活性化します。
+    $systemDir = Get-DevbinSystemDirectory
+    foreach ($item in $items) {
+        if ($disabled[$item.ShortName]) { continue }
+
+        $systemFiles = if ($item.ContainsKey("DisableIfSystemFiles")) { @($item.DisableIfSystemFiles | Where-Object { $_ }) } else { @() }
+        if ($systemFiles.Count -eq 0) { continue }
+
+        $missing = @($systemFiles | Where-Object { -not (Test-Path -LiteralPath (Join-Path $systemDir $_) -PathType Leaf) })
+        if ($missing.Count -eq 0) {
+            $disabled[$item.ShortName] = $true
+            # 版の表示には先頭のファイルの版情報を使用します。
+            $externalPaths[$item.ShortName] = Join-Path $systemDir $systemFiles[0]
         }
     }
 

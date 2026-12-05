@@ -223,6 +223,31 @@
             DefaultChecked = $true
         },
 
+        # Visual C++ Runtime - BurnMsiExtract extraction
+        # VC_redist.x64.exe はシステムへ導入するインストーラーのため実行せず、添付された vc_runtimeMinimum_x64.msi を
+        # msiexec /a で展開し、DLL だけを bin へ配置します。bin 直下の実行ファイル (例: kiro-cli.exe) は同じフォルダーの DLL を読み込みます。
+        @{
+            Name = "Visual C++ Runtime"
+            ShortName = "vc-runtime"
+            MenuGroup = "基盤・ランタイム"
+            Version = "14.44.35211"
+            ArchivePattern = "^VC_redist\.x64-\d+(\.\d+)+\.exe$"
+            ExtractStrategy = "BurnMsiExtract"
+            BurnPackages = @("vcRuntimeMinimum_x64")
+            ExtractPath = "System64"
+            FilePattern = "\.dll$"
+            # aka.ms/vs/17/release/vc_redist.x64.exe (最新版) の転送先で、版ごとに固定された URL です。
+            DownloadUrl = "https://download.visualstudio.microsoft.com/download/pr/e9604e21-4b79-4096-a4b3-1b63d4b55b4d/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe"
+            DownloadFileName = "VC_redist.x64-14.44.35211.exe"
+            DependsOn = @()
+            PathDirs = @()
+            EnvVars = @{}
+            DetectFiles = @("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+            # システムに VC++ 再頒布可能パッケージが導入済み (System32 に DLL がある) の場合は External とし、bin へ配置しません。
+            DisableIfSystemFiles = @("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+            DefaultChecked = $false
+        },
+
         # pnpm - npm global install
         @{
             Name = "pnpm"
@@ -1168,6 +1193,39 @@ endlocal
             VersionArgs = @("--version")
             # 公式のアンインストール手順と同じく、本体の各版 (.local\share\claude\versions) も削除します。設定 (.claude、.claude.json) は残します。
             CleanupPatterns = @(".local\share\claude\versions\*")
+            DefaultChecked = $false
+        },
+
+        # Kiro CLI - MsiInstall extraction
+        @{
+            Name = "Kiro CLI"
+            ShortName = "kiro-cli"
+            MenuGroup = "Git ホスティング・AI"
+            Version = "3.7.1"
+            # Windows 向けの単体の実行ファイルは配布されておらず、MSI のみです。-system.msi (全ユーザー向け) は対象外です。
+            ArchivePattern = "^kiro-cli-\d+(\.\d+)+-x86_64-pc-windows-msvc\.msi$"
+            # 公式インストーラー (install.ps1) と同じく msiexec /i でユーザー単位にインストールします (管理者権限は不要)。
+            # 導入先は MSI の既定の %LOCALAPPDATA%\Kiro-Cli で、製品登録とユーザー PATH の追加は MSI が行います。
+            # kiro-cli update による自己更新も同じ MSI を同じ導入先へインストールするため、bin には配置しません。
+            ExtractStrategy = "MsiInstall"
+            InstallRoot = "LocalAppData"
+            # アンインストール時に msiexec /x の対象を特定します。UpgradeCode は見本の値が流用されているため、製品名も照合します。
+            MsiUpgradeCode = "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}"
+            MsiProductName = "Kiro CLI"
+            # 公式インストーラー (install.ps1) と同じ配布元です。latest ではなく版を固定した URL を使用します。
+            DownloadUrl = "https://prod.download.cli.kiro.dev/stable/3.7.1/kiro-cli-x86_64-pc-windows-msvc.msi"
+            DownloadFileName = "kiro-cli-3.7.1-x86_64-pc-windows-msvc.msi"
+            # kiro-cli.exe は VC++ ランタイム (MSVCP140.dll、VCRUNTIME140.dll など) を必要とし、MSI と install.ps1 のどちらも導入しません。
+            # %LOCALAPPDATA%\Kiro-Cli の kiro-cli.exe は、PATH 上の bin に置いた DLL を読み込みます。
+            DependsOn = @("vc-runtime")
+            # InstallRoot = "LocalAppData" のため、PathDirs と DetectFiles は %LOCALAPPDATA% からの相対パスです。
+            PathDirs = @("Kiro-Cli")
+            EnvVars = @{}
+            DetectFiles = @("Kiro-Cli\kiro-cli.exe")
+            DisableIfCommand = "kiro-cli"
+            # 導入後は kiro-cli.exe 自身が更新するため、Version は初回導入および明示的な再インストールで使用する版を示します。
+            SelfUpdating = $true
+            VersionArgs = @("--version")
             DefaultChecked = $false
         },
 

@@ -455,3 +455,474 @@ Describe "抽出戦略の分割" {
         ($missing -join ", ") | Should Be ""
     }
 }
+
+Describe "MsiExtract 戦略" {
+
+    # msiexec /a の代わりに、TARGETDIR 配下へ MSI の管理者展開イメージ相当のファイルを作成します。
+    function Register-MsiExtractMock {
+        param([int]$ExitCode = 0, [string[]]$ImageFiles = @("LocalApp\Kiro-Cli\kiro-cli.exe", "tool.msi"))
+
+        $global:DevbinMsiMockExitCode = $ExitCode
+        $global:DevbinMsiMockFiles = $ImageFiles
+        $global:DevbinMsiMockArguments = $null
+        Mock Start-Process -ModuleName Devbin {
+            $global:DevbinMsiMockArguments = "$FilePath $ArgumentList"
+            $argumentText = "$ArgumentList"
+            $targetMatch = [regex]::Match($argumentText, 'TARGETDIR="([^"]+)"')
+            if ($targetMatch.Success) {
+                $target = $targetMatch.Groups[1].Value
+                foreach ($relative in $global:DevbinMsiMockFiles) {
+                    $path = Join-Path $target $relative
+                    New-Item -ItemType Directory -Path (Split-Path $path -Parent) -Force | Out-Null
+                    Set-Content -LiteralPath $path -Value $relative -Encoding ASCII
+                }
+            }
+            return [PSCustomObject]@{ ExitCode = $global:DevbinMsiMockExitCode }
+        }
+    }
+
+    function Clear-MsiExtractMock {
+        Remove-Variable -Name DevbinMsiMockExitCode, DevbinMsiMockFiles, DevbinMsiMockArguments, DevbinMsiParams -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It "msiexec /a で展開し、FilePattern に一致するファイルだけを bin へ配置する" {
+        $workDir = New-TestDirectory
+        try {
+            $msi = Join-Path $workDir "tool-1.0.0.msi"
+            Set-Content -LiteralPath $msi -Value "msi" -Encoding ASCII
+            $binDir = Join-Path $workDir "bin"
+            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+            Register-MsiExtractMock
+            $global:DevbinMsiParams = @{
+                ArchiveFile = $msi
+                BinDir      = $binDir
+                TempDir     = (Join-Path $workDir "temp")
+                Config      = @{ ExtractPath = "LocalApp\Kiro-Cli"; FilePattern = '^kiro-cli\.exe$' }
+            }
+
+            InModuleScope Devbin {
+                Invoke-MsiExtractExtract @global:DevbinMsiParams | Out-Null
+            }
+
+            (Test-Path (Join-Path $binDir "kiro-cli.exe")) | Should Be $true
+            (Test-Path (Join-Path $binDir "tool.msi")) | Should Be $false
+            @(Get-ChildItem $binDir -Recurse -File).Count | Should Be 1
+            $global:DevbinMsiMockArguments | Should Match '^msiexec\.exe /a "'
+            $global:DevbinMsiMockArguments | Should Match '/qn'
+            $global:DevbinMsiMockArguments | Should Match ([regex]::Escape($msi))
+        } finally {
+            Clear-MsiExtractMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "msiexec の終了コードが 0 以外なら失敗にする" {
+        $workDir = New-TestDirectory
+        try {
+            $msi = Join-Path $workDir "tool.msi"
+            Set-Content -LiteralPath $msi -Value "msi" -Encoding ASCII
+            Register-MsiExtractMock -ExitCode 1603
+            $global:DevbinMsiParams = @{
+                ArchiveFile = $msi
+                BinDir      = (Join-Path $workDir "bin")
+                TempDir     = (Join-Path $workDir "temp")
+                Config      = @{ ExtractPath = "LocalApp\Kiro-Cli"; FilePattern = '^kiro-cli\.exe$' }
+            }
+
+            InModuleScope Devbin {
+                { Invoke-MsiExtractExtract @global:DevbinMsiParams } | Should Throw "exit code: 1603"
+            }
+        } finally {
+            Clear-MsiExtractMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "ExtractPath が展開イメージに無ければ失敗にする" {
+        $workDir = New-TestDirectory
+        try {
+            $msi = Join-Path $workDir "tool.msi"
+            Set-Content -LiteralPath $msi -Value "msi" -Encoding ASCII
+            Register-MsiExtractMock
+            $global:DevbinMsiParams = @{
+                ArchiveFile = $msi
+                BinDir      = (Join-Path $workDir "bin")
+                TempDir     = (Join-Path $workDir "temp")
+                Config      = @{ ExtractPath = "ProgramFiles\Missing"; FilePattern = '^kiro-cli\.exe$' }
+            }
+
+            InModuleScope Devbin {
+                { Invoke-MsiExtractExtract @global:DevbinMsiParams } | Should Throw "Directory not found in MSI image"
+            }
+        } finally {
+            Clear-MsiExtractMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "FilePattern に一致するファイルが無ければ失敗にする" {
+        $workDir = New-TestDirectory
+        try {
+            $msi = Join-Path $workDir "tool.msi"
+            Set-Content -LiteralPath $msi -Value "msi" -Encoding ASCII
+            $binDir = Join-Path $workDir "bin"
+            Register-MsiExtractMock
+            $global:DevbinMsiParams = @{
+                ArchiveFile = $msi
+                BinDir      = $binDir
+                TempDir     = (Join-Path $workDir "temp")
+                Config      = @{ ExtractPath = "LocalApp\Kiro-Cli"; FilePattern = '^other\.exe$' }
+            }
+
+            InModuleScope Devbin {
+                { Invoke-MsiExtractExtract @global:DevbinMsiParams } | Should Throw "No file matched in MSI image"
+            }
+            (Test-Path $binDir) | Should Be $false
+        } finally {
+            Clear-MsiExtractMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+}
+
+Describe "BurnMsiExtract 戦略" {
+
+    # Windows 標準の makecab.exe で、指定の名前のファイルを含む CAB を作成します。
+    function New-TestCabinet {
+        param(
+            [string]$Path,
+            [hashtable]$Entries
+        )
+
+        $workDir = Split-Path $Path -Parent
+        $stagingDir = Join-Path $workDir ("cab-" + [Guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
+        $lines = @(
+            ".Set CabinetNameTemplate=$(Split-Path $Path -Leaf)",
+            ".Set DiskDirectoryTemplate=$workDir",
+            ".Set InfFileName=NUL",
+            ".Set RptFileName=NUL",
+            ".Set Cabinet=on",
+            ".Set Compress=on"
+        )
+        $index = 0
+        foreach ($name in $Entries.Keys) {
+            $source = Join-Path $stagingDir "f$index"
+            [System.IO.File]::WriteAllText($source, [string]$Entries[$name])
+            $lines += "`"$source`" `"$name`""
+            $index++
+        }
+        $ddf = Join-Path $stagingDir "cab.ddf"
+        Set-Content -LiteralPath $ddf -Value $lines -Encoding ASCII
+        & (Join-Path ([Environment]::SystemDirectory) "makecab.exe") /F $ddf | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "makecab failed: $LASTEXITCODE" }
+    }
+
+    # .wixburn セクションだけを持つ最小の PE ファイルに、UX コンテナーと添付コンテナーを連結します。
+    # 2 つのコンテナーの間には、署名済みの exe 本体と同じように別のデータ (元の署名に相当) を挟みます。
+    function New-TestBurnBundle {
+        param(
+            [string]$Path,
+            [string]$UxCab,
+            [string]$AttachedCab
+        )
+
+        $ux = [System.IO.File]::ReadAllBytes($UxCab)
+        $attached = [System.IO.File]::ReadAllBytes($AttachedCab)
+        $stubSize = 0x200
+        $stub = New-Object byte[] $stubSize
+        $stub[0] = 0x4D; $stub[1] = 0x5A
+        [BitConverter]::GetBytes([int32]0x40).CopyTo($stub, 0x3C)
+        [BitConverter]::GetBytes([uint32]0x00004550).CopyTo($stub, 0x40)
+        [BitConverter]::GetBytes([uint16]1).CopyTo($stub, 0x46)
+        [BitConverter]::GetBytes([uint16]0).CopyTo($stub, 0x54)
+        [System.Text.Encoding]::ASCII.GetBytes(".wixburn").CopyTo($stub, 0x58)
+        [BitConverter]::GetBytes([uint32]0x100).CopyTo($stub, 0x58 + 20)
+        [BitConverter]::GetBytes([uint32]0x00F14300).CopyTo($stub, 0x100)
+        [BitConverter]::GetBytes([uint32]2).CopyTo($stub, 0x104)
+        [BitConverter]::GetBytes([uint32]$stubSize).CopyTo($stub, 0x100 + 24)
+        [BitConverter]::GetBytes([uint32]1).CopyTo($stub, 0x100 + 40)
+        [BitConverter]::GetBytes([uint32]2).CopyTo($stub, 0x100 + 44)
+        [BitConverter]::GetBytes([uint32]$ux.Length).CopyTo($stub, 0x100 + 48)
+        [BitConverter]::GetBytes([uint32]$attached.Length).CopyTo($stub, 0x100 + 52)
+        $gap = New-Object byte[] 24
+        for ($i = 0; $i -lt $gap.Length; $i++) { $gap[$i] = 0x30 }
+
+        $stream = [System.IO.File]::Create($Path)
+        try {
+            foreach ($part in @($stub, $ux, $gap, $attached)) { $stream.Write($part, 0, $part.Length) }
+        } finally {
+            $stream.Close()
+        }
+    }
+
+    function New-TestBurnManifest {
+        param([string]$MsiHash)
+
+        return @"
+<?xml version="1.0" encoding="utf-8"?>
+<BurnManifest xmlns="http://schemas.microsoft.com/wix/2008/Burn">
+  <Container Id="WixAttachedContainer" FileSize="1" FilePath="bundle.exe" AttachedIndex="1" Attached="yes" Primary="yes" />
+  <Payload Id="rt" FilePath="packages\rt\rt.msi" FileSize="3" Hash="$MsiHash" Packaging="embedded" SourcePath="a0" Container="WixAttachedContainer" />
+  <MsiPackage Id="rt_x64" Version="1.0.0"><PayloadRef Id="rt" /></MsiPackage>
+</BurnManifest>
+"@
+    }
+
+    function New-TestBurnFixture {
+        param(
+            [string]$WorkDir,
+            [string]$MsiHash = ""
+        )
+
+        $msiContent = "msi"
+        if (-not $MsiHash) {
+            $sha1 = [System.Security.Cryptography.SHA1]::Create()
+            $MsiHash = ([BitConverter]::ToString($sha1.ComputeHash([System.Text.Encoding]::ASCII.GetBytes($msiContent))) -replace '-', '')
+        }
+        $uxCab = Join-Path $WorkDir "ux.cab"
+        $attachedCab = Join-Path $WorkDir "attached.cab"
+        New-TestCabinet -Path $uxCab -Entries @{ "0" = (New-TestBurnManifest -MsiHash $MsiHash); "u0" = "ux" }
+        New-TestCabinet -Path $attachedCab -Entries @{ "a0" = $msiContent }
+        $bundle = Join-Path $WorkDir "bundle-1.0.0.exe"
+        New-TestBurnBundle -Path $bundle -UxCab $uxCab -AttachedCab $attachedCab
+        return $bundle
+    }
+
+    # msiexec /a の代わりに、TARGETDIR 配下へ展開イメージ相当のファイルを作成します (extrac32 は実際に実行します)。
+    function Register-BurnMsiMock {
+        $global:DevbinBurnMsiArguments = @()
+        Mock Start-Process -ModuleName Devbin -ParameterFilter { $FilePath -eq "msiexec.exe" } {
+            $global:DevbinBurnMsiArguments += "$ArgumentList"
+            $targetMatch = [regex]::Match("$ArgumentList", 'TARGETDIR="([^"]+)"')
+            foreach ($relative in @("System64\rt140.dll", "System64\rt140_1.dll", "rt.msi")) {
+                $path = Join-Path $targetMatch.Groups[1].Value $relative
+                New-Item -ItemType Directory -Path (Split-Path $path -Parent) -Force | Out-Null
+                Set-Content -LiteralPath $path -Value $relative -Encoding ASCII
+            }
+            return [PSCustomObject]@{ ExitCode = 0 }
+        }
+    }
+
+    function Clear-BurnMsiMock {
+        Remove-Variable -Name DevbinBurnMsiArguments, DevbinBurnParams -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It "添付コンテナーから MSI を取り出して msiexec /a で展開し、FilePattern に一致するファイルだけを bin へ配置する" {
+        $workDir = New-TestDirectory
+        try {
+            $bundle = New-TestBurnFixture -WorkDir $workDir
+            $binDir = Join-Path $workDir "bin"
+            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+            Register-BurnMsiMock
+            $global:DevbinBurnParams = @{
+                ArchiveFile = $bundle
+                BinDir      = $binDir
+                TempDir     = (Join-Path $workDir "temp")
+                Config      = @{ BurnPackages = @("rt_x64"); ExtractPath = "System64"; FilePattern = '\.dll$' }
+            }
+
+            InModuleScope Devbin {
+                Invoke-BurnMsiExtractExtract @global:DevbinBurnParams | Out-Null
+            }
+
+            ((Get-ChildItem $binDir -File | ForEach-Object Name | Sort-Object) -join ",") | Should Be "rt140.dll,rt140_1.dll"
+            @($global:DevbinBurnMsiArguments).Count | Should Be 1
+            # MSI は定義ファイルの FilePath どおりの相対位置に置かれてから展開されます。
+            $global:DevbinBurnMsiArguments[0] | Should Match ([regex]::Escape("payload\rt_x64\packages\rt\rt.msi"))
+            (Get-Content -LiteralPath (Join-Path $workDir "temp\payload\rt_x64\packages\rt\rt.msi") -Raw) | Should Be "msi"
+        } finally {
+            Clear-BurnMsiMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "ペイロードのハッシュが定義ファイルと一致しなければ失敗にする" {
+        $workDir = New-TestDirectory
+        try {
+            $bundle = New-TestBurnFixture -WorkDir $workDir -MsiHash ("0" * 40)
+            Register-BurnMsiMock
+            $global:DevbinBurnParams = @{
+                ArchiveFile = $bundle
+                BinDir      = (Join-Path $workDir "bin")
+                TempDir     = (Join-Path $workDir "temp")
+                Config      = @{ BurnPackages = @("rt_x64"); ExtractPath = "System64"; FilePattern = '\.dll$' }
+            }
+
+            InModuleScope Devbin {
+                { Invoke-BurnMsiExtractExtract @global:DevbinBurnParams } | Should Throw "Payload hash mismatch"
+            }
+            @($global:DevbinBurnMsiArguments).Count | Should Be 0
+        } finally {
+            Clear-BurnMsiMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "定義ファイルに無いパッケージ ID を指定したら失敗にする" {
+        $workDir = New-TestDirectory
+        try {
+            $bundle = New-TestBurnFixture -WorkDir $workDir
+            Register-BurnMsiMock
+            $global:DevbinBurnParams = @{
+                ArchiveFile = $bundle
+                BinDir      = (Join-Path $workDir "bin")
+                TempDir     = (Join-Path $workDir "temp")
+                Config      = @{ BurnPackages = @("missing_x64"); ExtractPath = "System64"; FilePattern = '\.dll$' }
+            }
+
+            InModuleScope Devbin {
+                { Invoke-BurnMsiExtractExtract @global:DevbinBurnParams } | Should Throw "MsiPackage not found in Burn manifest: missing_x64"
+            }
+        } finally {
+            Clear-BurnMsiMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It ".wixburn セクションの無いファイルは Burn 形式ではないとして失敗にする" {
+        $workDir = New-TestDirectory
+        try {
+            $notBundle = Join-Path $workDir "plain.exe"
+            [System.IO.File]::WriteAllBytes($notBundle, (New-Object byte[] 512))
+            $global:DevbinBurnParams = @{ BundlePath = $notBundle }
+
+            InModuleScope Devbin {
+                { Get-BurnContainerLayout @global:DevbinBurnParams } | Should Throw "Not a Burn bundle"
+            }
+        } finally {
+            Clear-BurnMsiMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+}
+
+Describe "MsiInstall 戦略" {
+
+    function Register-MsiexecMock {
+        param([int]$ExitCode = 0)
+
+        $global:DevbinMsiexecCalls = @()
+        $global:DevbinMsiexecExitCode = $ExitCode
+        Mock Start-Process -ModuleName Devbin -ParameterFilter { $FilePath -eq "msiexec.exe" } {
+            $global:DevbinMsiexecCalls += "$ArgumentList"
+            return [PSCustomObject]@{ ExitCode = $global:DevbinMsiexecExitCode }
+        }
+    }
+
+    function Clear-MsiexecMock {
+        Remove-Variable -Name DevbinMsiexecCalls, DevbinMsiexecExitCode, DevbinMsiInstallParams -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It "公式インストーラーと同じく msiexec /i /quiet /norestart で導入し、bin には何も置かない" {
+        $workDir = New-TestDirectory
+        try {
+            $msi = Join-Path $workDir "tool-1.0.0.msi"
+            Set-Content -LiteralPath $msi -Value "msi" -Encoding ASCII
+            $binDir = Join-Path $workDir "bin"
+            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+            Register-MsiexecMock
+            $global:DevbinMsiInstallParams = @{
+                PackageConfig = @{ Name = "Tool"; ExtractStrategy = "MsiInstall"; InstallRoot = "LocalAppData" }
+                ArchiveFile   = $msi
+                BinDir        = $binDir
+                ScriptDir     = $workDir
+            }
+
+            $result = InModuleScope Devbin { Invoke-ExtractStrategy @global:DevbinMsiInstallParams }
+
+            $result | Should Be $true
+            @($global:DevbinMsiexecCalls).Count | Should Be 1
+            $global:DevbinMsiexecCalls[0] | Should Match ('^/i "' + [regex]::Escape($msi) + '" /quiet /norestart /l\*v ')
+            @(Get-ChildItem $binDir -Force).Count | Should Be 0
+        } finally {
+            Clear-MsiexecMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "再起動が必要 (3010) は成功とし、それ以外の終了コードは失敗にする" {
+        $workDir = New-TestDirectory
+        try {
+            $msi = Join-Path $workDir "tool.msi"
+            Set-Content -LiteralPath $msi -Value "msi" -Encoding ASCII
+            $global:DevbinMsiInstallParams = @{
+                ArchiveFile = $msi
+                TempDir     = (Join-Path $workDir "temp")
+                Config      = @{ Name = "Tool" }
+            }
+
+            Register-MsiexecMock -ExitCode 3010
+            InModuleScope Devbin { { Invoke-MsiInstallExtract @global:DevbinMsiInstallParams } | Should Not Throw }
+
+            Register-MsiexecMock -ExitCode 1603
+            InModuleScope Devbin { { Invoke-MsiInstallExtract @global:DevbinMsiInstallParams } | Should Throw "exit code: 1603" }
+        } finally {
+            Clear-MsiexecMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "アンインストールは UpgradeCode と製品名の両方が一致する製品だけを msiexec /x で削除する" {
+        try {
+            Register-MsiexecMock
+            Mock Get-MsiRelatedProduct -ModuleName Devbin {
+                @(
+                    [PSCustomObject]@{ ProductCode = "{11111111-1111-1111-1111-111111111111}"; ProductName = "Tool"; Version = "1.1.0" },
+                    [PSCustomObject]@{ ProductCode = "{22222222-2222-2222-2222-222222222222}"; ProductName = "Other Product"; Version = "9.0" }
+                )
+            }
+
+            $result = InModuleScope Devbin {
+                Invoke-MsiProductUninstall -Config @{ MsiUpgradeCode = "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}"; MsiProductName = "Tool" }
+            }
+
+            $result | Should Be $true
+            @($global:DevbinMsiexecCalls).Count | Should Be 1
+            $global:DevbinMsiexecCalls[0] | Should Match '^/x \{11111111-1111-1111-1111-111111111111\} /quiet /norestart '
+        } finally {
+            Clear-MsiexecMock
+        }
+    }
+
+    It "製品が既に無い (1605) 場合は成功とし、削除の失敗は警告にとどめる" {
+        try {
+            Mock Get-MsiRelatedProduct -ModuleName Devbin {
+                @([PSCustomObject]@{ ProductCode = "{11111111-1111-1111-1111-111111111111}"; ProductName = "Tool"; Version = "1.0" })
+            }
+            $global:DevbinMsiInstallParams = @{ Config = @{ MsiUpgradeCode = "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}"; MsiProductName = "Tool" } }
+
+            Register-MsiexecMock -ExitCode 1605
+            (InModuleScope Devbin { Invoke-MsiProductUninstall @global:DevbinMsiInstallParams }) | Should Be $true
+
+            Register-MsiexecMock -ExitCode 1603
+            (InModuleScope Devbin { Invoke-MsiProductUninstall @global:DevbinMsiInstallParams }) | Should Be $false
+        } finally {
+            Clear-MsiexecMock
+        }
+    }
+
+    It "公式の導入先へ MsiInstall で導入したコンポーネントの削除は msiexec /x を呼ぶ" {
+        $workDir = New-TestDirectory
+        try {
+            Register-MsiexecMock
+            Mock Get-MsiRelatedProduct -ModuleName Devbin {
+                @([PSCustomObject]@{ ProductCode = "{11111111-1111-1111-1111-111111111111}"; ProductName = "Tool"; Version = "1.0" })
+            }
+            $global:DevbinMsiInstallParams = @{
+                ShortName     = "tool"
+                PackageConfig = @{ ShortName = "tool"; ExtractStrategy = "MsiInstall"; InstallRoot = "LocalAppData"; MsiUpgradeCode = "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}"; MsiProductName = "Tool"; DetectFiles = @("Devbin-Test-Missing-$([Guid]::NewGuid().ToString('N'))\tool.exe") }
+                InstallDir    = $workDir
+                Manifest      = @{ version = 1; components = @{} }
+            }
+
+            InModuleScope Devbin { Remove-ComponentInstalledFiles @global:DevbinMsiInstallParams }
+
+            @($global:DevbinMsiexecCalls).Count | Should Be 1
+            $global:DevbinMsiexecCalls[0] | Should Match '^/x \{11111111-1111-1111-1111-111111111111\}'
+        } finally {
+            Clear-MsiexecMock
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+}

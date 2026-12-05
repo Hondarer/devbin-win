@@ -214,6 +214,14 @@ function Get-PackagePathPosition {
     return "Prepend"
 }
 
+# パッケージのインストーラー (MsiInstall 戦略の MSI) がユーザー PATH を管理するかを判定
+# PathDirs は導入先のコマンドの所有判定に使い、PATH の追加・削除は行いません。
+function Test-ComponentPathManagedByInstaller {
+    param([hashtable]$PackageConfig)
+
+    return ($null -ne $PackageConfig -and [string]$PackageConfig.ExtractStrategy -eq "MsiInstall")
+}
+
 # 管理下パッケージの定義順序に基づいて再構成したユーザー PATH 文字列を生成 (環境変数は未変更)
 function Get-ManagedUserPathValue {
     param(
@@ -245,10 +253,16 @@ function Get-ManagedUserPathValue {
             continue
         }
 
+        # MSI が PATH を追加・削除するパッケージは、MSI が書いた文字列のまま残します。
+        # 書き換えると、MSI の更新やアンインストールが自身のエントリを見つけられず、重複や削除漏れが起きるためです。
+        if (Test-ComponentPathManagedByInstaller -PackageConfig $package) {
+            continue
+        }
+
         $rootDir = Get-ComponentRootDirectory -InstallDir $InstallDir -PackageConfig $package
-        # HOME 配下の導入先は公式インストーラーと共有するため、devbin-win が導入したもの、
+        # 公式の導入先 (HOME 配下や %LOCALAPPDATA%) は公式インストーラーと共有するため、devbin-win が導入したもの、
         # または実体が無くなったものだけを管理対象とし、公式インストーラーが追加した PATH は残します。
-        if (Test-ComponentHomeRooted -PackageConfig $package) {
+        if (Test-ComponentOfficialRooted -PackageConfig $package) {
             $packageShortName = if ($package.ContainsKey("ShortName")) { [string]$package.ShortName } else { "" }
             $detectFiles = if ($package.ContainsKey("DetectFiles")) { @($package.DetectFiles) } else { @() }
             if (-not $installedLookup.Contains($packageShortName) -and (Test-ComponentFiles -InstallDir $rootDir -DetectFiles $detectFiles)) {
@@ -294,7 +308,7 @@ function Get-ManagedUserPathValue {
         }
 
         $pathDirs = if ($package.ContainsKey("PathDirs")) { @($package.PathDirs) } else { @() }
-        if ($pathDirs.Count -eq 0) {
+        if ($pathDirs.Count -eq 0 -or (Test-ComponentPathManagedByInstaller -PackageConfig $package)) {
             continue
         }
 

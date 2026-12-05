@@ -114,6 +114,50 @@ Describe "packages.psd1" {
         ("claude-2.1.311-win32-arm64.exe" -match $claude.ArchivePattern) | Should Be $false
     }
 
+    It "kiro-cli は公式と同じく MSI で %LOCALAPPDATA%\Kiro-Cli へインストールし、自己更新に任せる" {
+        $kiro = $packages | Where-Object { $_.ShortName -eq "kiro-cli" }
+        $kiro.Name | Should Be "Kiro CLI"
+        $kiro.ExtractStrategy | Should Be "MsiInstall"
+        $kiro.InstallRoot | Should Be "LocalAppData"
+        $kiro.MsiUpgradeCode | Should Be "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}"
+        $kiro.MsiProductName | Should Be "Kiro CLI"
+        $kiro.MenuGroup | Should Be "Git ホスティング・AI"
+        ($kiro.PathDirs -join ",") | Should Be "Kiro-Cli"
+        ($kiro.DetectFiles -join ",") | Should Be "Kiro-Cli\kiro-cli.exe"
+        $kiro.DisableIfCommand | Should Be "kiro-cli"
+        $kiro.SelfUpdating | Should Be $true
+        $kiro.DefaultChecked | Should Be $false
+        ($kiro.DependsOn -join ",") | Should Be "vc-runtime"
+        $kiro.EnvVars.Count | Should Be 0
+        ($kiro.DownloadFileName -match $kiro.ArchivePattern) | Should Be $true
+        (Get-PackageDownloadFileName -Package $kiro) | Should Be $kiro.DownloadFileName
+        ("kiro-cli-3.7.1-x86_64-pc-windows-msvc-system.msi" -match $kiro.ArchivePattern) | Should Be $false
+        $kiro.DownloadUrl | Should Be "https://prod.download.cli.kiro.dev/stable/3.7.1/kiro-cli-x86_64-pc-windows-msvc.msi"
+        $kiro.DownloadUrl.Contains("/$($kiro.Version)/") | Should Be $true
+    }
+
+    It "vc-runtime は VC_redist から取り出した DLL を bin へ置き、System32 に DLL があれば External とする" {
+        $vc = $packages | Where-Object { $_.ShortName -eq "vc-runtime" }
+        $vc.Name | Should Be "Visual C++ Runtime"
+        $vc.ExtractStrategy | Should Be "BurnMsiExtract"
+        ($vc.BurnPackages -join ",") | Should Be "vcRuntimeMinimum_x64"
+        $vc.ExtractPath | Should Be "System64"
+        ("vcruntime140.dll" -match $vc.FilePattern) | Should Be $true
+        ("vc_runtimeMinimum_x64.msi" -match $vc.FilePattern) | Should Be $false
+        $vc.MenuGroup | Should Be "基盤・ランタイム"
+        $vc.DefaultChecked | Should Be $false
+        @($vc.DependsOn).Count | Should Be 0
+        @($vc.PathDirs).Count | Should Be 0
+        $vc.EnvVars.Count | Should Be 0
+        $required = @("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+        ($vc.DetectFiles -join ",") | Should Be ($required -join ",")
+        ($vc.DisableIfSystemFiles -join ",") | Should Be ($required -join ",")
+        ($vc.DownloadFileName -match $vc.ArchivePattern) | Should Be $true
+        (Get-PackageDownloadFileName -Package $vc) | Should Be $vc.DownloadFileName
+        $vc.DownloadFileName.Contains($vc.Version) | Should Be $true
+        $vc.DownloadUrl | Should Match '^https://download\.visualstudio\.microsoft\.com/.+/VC_redist\.x64\.exe$'
+    }
+
     It "libclang は共有 Python へ 18.1.1 を導入する" {
         $libclang = $packages | Where-Object { $_.ShortName -eq "libclang" }
         $libclang.ExtractStrategy | Should Be "PipInstall"

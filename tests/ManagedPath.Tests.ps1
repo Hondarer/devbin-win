@@ -32,6 +32,40 @@ Describe "Get-ManagedUserPathValue" {
         }
     }
 
+    It "MsiInstall のパッケージの PATH は MSI が書いた文字列のまま残し、追加も削除もしない" {
+        $installDir = New-TestDirectory
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $installDir "a\bin") -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $installDir "Kiro-Cli") -Force | Out-Null
+            $msiEntry = (Join-Path $installDir "Kiro-Cli") + "\"
+            $packages = @(
+                (New-TestPackage -ShortName "a" -PathDirs @("a\bin")),
+                (New-TestPackage -ShortName "kiro" -PathDirs @("Kiro-Cli") -Extra @{ ExtractStrategy = "MsiInstall" })
+            )
+
+            $result = Get-ManagedUserPathValue `
+                -CurrentPath "C:\External\Tool;$msiEntry" `
+                -InstallDir $installDir `
+                -Packages $packages `
+                -InstalledShortNames @("a", "kiro")
+
+            $entries = @($result -split ';')
+            $entries.Count | Should Be 3
+            $entries[0] | Should Be (Join-Path $installDir "a\bin")
+            $entries[1] | Should Be "C:\External\Tool"
+            $entries[2] | Should BeExactly $msiEntry
+
+            $withoutMsiEntry = Get-ManagedUserPathValue `
+                -CurrentPath "C:\External\Tool" `
+                -InstallDir $installDir `
+                -Packages $packages `
+                -InstalledShortNames @("a", "kiro")
+            @($withoutMsiEntry -split ';').Count | Should Be 2
+        } finally {
+            Remove-TestDirectory -Path $installDir
+        }
+    }
+
     It "PathPosition = Append のパッケージは外部エントリの後ろに置く" {
         $installDir = New-TestDirectory
         try {

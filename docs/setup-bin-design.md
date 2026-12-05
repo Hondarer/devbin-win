@@ -100,6 +100,9 @@ Devbin/Extract に実装された抽出パターンです。
 | JarWithWrapper | JAR + cmd ラッパー生成 | PlantUML |
 | SingleExecutable | 単一実行ファイルをコピー | NuGet, cloc, vswhere |
 | NativeInstaller | 実行ファイル自身の導入コマンドで公式の手順どおりに導入 | Claude Code CLI |
+| MsiExtract | MSI を msiexec /a で展開 (インストールなし) し、必要なファイルだけを bin へ配置 | (なし) |
+| MsiInstall | MSI を msiexec /i で通常どおりインストール (製品登録と PATH の追加は MSI が行う)。bin には配置しない | Kiro CLI |
+| BurnMsiExtract | WiX Burn 形式のインストーラーに添付された MSI を取り出し、msiexec /a で展開 (インストールなし) して必要なファイルだけを bin へ配置 | Visual C++ Runtime |
 | SelfExtractingArchive | 自己解凍実行ファイルを実行 | Git (ポータブル版) |
 | InnoSetup | innoextract で Inno Setup インストーラーを展開 | OpenCppCoverage |
 | VSBuildTools | Visual Studio Build Tools のセットアップ | VSBT |
@@ -235,7 +238,7 @@ PATH、環境変数、ファイル、一時領域、アンインストールな�
 - `Remove-ComponentFromManifest`: コンポーネント記録を削除します。
 - `Test-ComponentInstalled`: マニフェスト上のインストール状態を確認します。
 - `Test-ComponentFiles`: ファイルシステム上の実在を確認します。
-- `Get-ComponentStatus`: 総合ステータスを返します (Installed / Updateable / NotInstalled / Broken / Legacy)。
+- `Get-ComponentStatus`: 総合ステータスを返します (Installed / Updateable / NotInstalled / Broken / Legacy)。Legacy は bin の中にだけ適用し、公式の導入先 (`InstallRoot`) にある未登録の実体は NotInstalled を返します (メニューでは External)。
 - `Get-DirectorySnapshot`: ディレクトリ内のファイル一覧のスナップショットを取得します。
 - `Get-FileSnapshotDiff`: インストール前後のスナップショット差分を取得します。
 - `Initialize-LegacyManifest`: マニフェストが存在しないレガシーインストール状態をスキャンして生成します。
@@ -276,7 +279,8 @@ UI は計画の表示と確認のみを行い、依存解決やマニフェス�
 - `Invoke-ComponentChangePlan`: 確認画面に表示した計画をそのまま実行します。操作ごとにマニフェストを保存し、保存に失敗した時点で処理を中断します。依存先の導入に失敗した場合、そのコンポーネントに依存する後続処理はスキップします。
 
 操作結果は `Status`、`ShortName`、`Message`、`Warnings` プロパティを持つオブジェクトとして返します。
-`Status` は `Installed`、`Reinstalled`、`Uninstalled`、`Failed`、`Skipped`、`Aborted` のいずれかです。
+`Status` は `Installed`、`Reinstalled`、`Uninstalled`、`Forgotten`、`Failed`、`Skipped`、`Aborted` のいずれかです。
+`Forgotten` は、選択を外した `Broken` の項目 (計画の `Forget`) について、ファイルを変更せずにマニフェストの登録だけを解除したことを示します。
 バッチ全体の自動ロールバックは行わず、完了済みの操作と失敗箇所を明確に提示します。
 
 新規導入と再インストールは、依存関係に従い依存先から順次実行します。

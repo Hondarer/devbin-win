@@ -33,6 +33,9 @@ subscripts/Devbin/Extract/
 | JarWithWrapper | JAR + cmd ラッパー生成 | PlantUML |
 | SingleExecutable | 単一実行ファイルをコピー | NuGet, cloc, vswhere |
 | NativeInstaller | 実行ファイル自身の導入コマンドで公式の手順どおりに導入 | Claude Code CLI |
+| MsiExtract | MSI を msiexec /a で展開 (インストールなし) し、必要なファイルだけを bin へ配置 | (なし) |
+| MsiInstall | MSI を msiexec /i で通常どおりインストール (製品登録と PATH の追加は MSI が行う)。bin には配置しない | Kiro CLI |
+| BurnMsiExtract | WiX Burn 形式のインストーラーに添付された MSI を取り出し、msiexec /a で展開 (インストールなし) して必要なファイルだけを bin へ配置 | Visual C++ Runtime |
 | SelfExtractingArchive | 自己解凍実行ファイルを実行 | Git (ポータブル版) |
 | InnoSetup | innoextract で Inno Setup インストーラーを解凍 | OpenCppCoverage |
 | VSBuildTools | Visual Studio Build Tools のセットアップ | VSBT |
@@ -518,6 +521,136 @@ NuGet, cloc, vswhere
 #### 適用パッケージ
 
 Claude Code CLI
+
+### MsiExtract 戦略
+
+MSI を `msiexec /a` (管理者展開) でインストールせずに一時フォルダーへ展開し、必要なファイルだけを bin へ配置します。
+MSI を実行すると製品登録とユーザー PATH の変更が入りますが、この戦略はそれらを行いません。管理者権限も不要です。
+展開イメージの容量 (MSI の展開後の容量) が一時フォルダーに必要で、展開後の一時フォルダーは削除します。
+導入後に MSI で自己更新するツールは、自己更新の導入先と食い違うため、この戦略ではなく MsiInstall 戦略を使います。
+
+#### パラメーター
+
+| パラメーター | 説明 | 型 | 必須 |
+|-----------|------|-----|------|
+| ExtractPath | 展開イメージの根からの相対パス (例: `LocalApp\Example`)。省略時は展開イメージ全体 | string | ❌ |
+| FilePattern | 配置するファイル名の正規表現。省略時は ExtractPath 以下のすべてのファイル | string | ❌ |
+
+#### 処理フロー
+
+1. MSI のブロックを解除する
+2. `msiexec /a <msi> /qn TARGETDIR=<一時フォルダー>\image /l*v <一時フォルダー>\msiexec.log` を実行する
+3. 終了コードが 0 以外なら失敗とする (ログ中のエラー行を例外メッセージに含める)
+4. `ExtractPath` 以下から `FilePattern` に一致するファイルを探す。ディレクトリや一致するファイルが無ければ失敗とする
+5. 一致したファイルを相対パスを保ったまま bin へコピーし、ブロックを解除する
+
+#### 使用例
+
+```powershell
+@{
+    Name = "Example Tool"
+    ShortName = "example"
+    ArchivePattern = "^example-\d+(\.\d+)+-x64\.msi$"
+    ExtractStrategy = "MsiExtract"
+    ExtractPath = "LocalApp\Example"
+    FilePattern = "^example\.exe$"
+    DetectFiles = @("example.exe")
+}
+```
+
+#### 適用パッケージ
+
+なし (汎用の戦略として残しています)
+
+### MsiInstall 戦略
+
+公式インストーラーと同じく、MSI を `msiexec /i` で通常どおりインストールします。bin には何も配置しません。
+導入先、製品登録 (「インストールされているアプリ」への登録)、ユーザー PATH の追加は MSI の定義に従います。ユーザー単位の MSI であれば管理者権限は不要です。
+ツール自身が MSI で自己更新する場合でも、自己更新と devbin-win の導入先が同じになります。
+`InstallRoot` と組み合わせ、`PathDirs` と `DetectFiles` を MSI の導入先に合わせます。
+
+#### パラメーター
+
+| パラメーター | 説明 | 型 | 必須 |
+|-----------|------|-----|------|
+| MsiUpgradeCode | MSI の UpgradeCode。アンインストール対象の製品を特定する | string | ✅ |
+| MsiProductName | MSI の製品名。UpgradeCode が他の製品と重複している場合に、別の製品を削除しないよう照合する | string | ✅ |
+
+#### 処理フロー
+
+1. MSI のブロックを解除する
+2. `msiexec /i <msi> /quiet /norestart /l*v <一時フォルダー>\msiexec-install.log` を実行する
+3. 終了コード 0、3010 (再起動が必要)、1641 (再起動を開始) を成功とし、それ以外は失敗とする (ログ中のエラー行を例外メッセージに含める)
+
+アンインストールと再インストールでは、`MsiUpgradeCode` に関連付けられた導入済みの製品のうち製品名が `MsiProductName` と一致するものを、`msiexec /x <ProductCode> /quiet /norestart` で削除します。
+終了コード 1605 (製品が既に無い) も成功とし、削除に失敗した場合は警告にとどめます。
+MSI が PATH を追加・削除するため、devbin-win はこのパッケージの PATH を変更しません。
+
+#### 使用例
+
+```powershell
+@{
+    Name = "Kiro CLI"
+    ShortName = "kiro-cli"
+    ArchivePattern = "^kiro-cli-\d+(\.\d+)+-x86_64-pc-windows-msvc\.msi$"
+    ExtractStrategy = "MsiInstall"
+    InstallRoot = "LocalAppData"
+    MsiUpgradeCode = "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}"
+    MsiProductName = "Kiro CLI"
+    PathDirs = @("Kiro-Cli")
+    DetectFiles = @("Kiro-Cli\kiro-cli.exe")
+}
+```
+
+#### 適用パッケージ
+
+Kiro CLI
+
+### BurnMsiExtract 戦略
+
+WiX Burn 形式のインストーラー (複数の MSI を 1 つの exe にまとめた形式。例: `VC_redist.x64.exe`) を実行せずに、添付された MSI を取り出して `msiexec /a` で展開し、必要なファイルだけを bin へ配置します。
+インストーラーを実行しないため、システム ディレクトリ、レジストリ、製品登録には変更を加えません。管理者権限も不要です。
+
+Burn 形式の exe には、exe 本体の後ろに CAB 形式のコンテナーが連結されています。
+先頭の UX コンテナーにはペイロード (同梱ファイル) の一覧を記した定義ファイル (BurnManifest、CAB 内の名前は `0`) が、2 つ目以降の添付コンテナーには MSI とその CAB が入っています。
+`/layout` オプションは添付コンテナー内のファイルを書き出さないため、この戦略はコンテナーを直接読み出します。
+
+#### パラメーター
+
+| パラメーター | 説明 | 型 | 必須 |
+|-----------|------|-----|------|
+| BurnPackages | 取り出す MSI のパッケージ ID (BurnManifest の `MsiPackage` の `Id`) の配列 | string[] | ✅ |
+| ExtractPath | 各 MSI の展開イメージの根からの相対パス (例: `System64`)。省略時は展開イメージ全体 | string | ❌ |
+| FilePattern | 配置するファイル名の正規表現。省略時は ExtractPath 以下のすべてのファイル | string | ❌ |
+
+#### 処理フロー
+
+1. インストーラーのブロックを解除する
+2. PE ヘッダーから `.wixburn` セクションを探し、exe 本体のサイズと各コンテナーのサイズを読む。セクションが無ければ失敗とする
+3. 各コンテナーの位置を決める。exe 本体の直後から順に並ぶが、署名済みの exe 本体では元の署名がコンテナーの間に残るため、予定位置から先で CAB の先頭 (`MSCF`) とヘッダーのサイズが一致する位置を採用する
+4. UX コンテナーを書き出し、System32 の `extrac32.exe` で展開して BurnManifest を読む (`expand.exe` は CAB 内のファイルが 1 つの場合に CAB の名前で書き出すため使用しない)
+5. `BurnPackages` の各パッケージについて、`PayloadRef` が指すペイロードを添付コンテナーから取り出す。BurnManifest の `Hash` と一致しなければ失敗とする
+6. ペイロードを BurnManifest の `FilePath` どおりの相対位置に並べ (msiexec が MSI の外部 CAB を見つけられるようにするため)、MSI を `msiexec /a` で展開する
+7. MsiExtract 戦略と同じく、`ExtractPath` 以下から `FilePattern` に一致するファイルを bin へコピーし、ブロックを解除する
+
+#### 使用例
+
+```powershell
+@{
+    Name = "Visual C++ Runtime"
+    ShortName = "vc-runtime"
+    ArchivePattern = "^VC_redist\.x64-\d+(\.\d+)+\.exe$"
+    ExtractStrategy = "BurnMsiExtract"
+    BurnPackages = @("vcRuntimeMinimum_x64")
+    ExtractPath = "System64"
+    FilePattern = "\.dll$"
+    DetectFiles = @("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+}
+```
+
+#### 適用パッケージ
+
+Visual C++ Runtime
 
 ### SelfExtractingArchive 戦略
 

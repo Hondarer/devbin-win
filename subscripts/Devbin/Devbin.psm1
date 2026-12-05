@@ -129,7 +129,7 @@ Export-ModuleMember -Function @(
     'Invoke-ProductUninstall',
     'Read-ConfirmationKey',
     'Get-DevbinHomeDirectory',
-    'Test-ComponentHomeRooted',
+    'Test-ComponentOfficialRooted',
     'Get-ComponentRootDirectory',
     'Get-DevbinHomeLayout',
     'Get-DevbinComponentStorageLayout',

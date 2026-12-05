@@ -104,6 +104,7 @@ devbin-win 固有スクリプトと配布スクリプト群はリポジトリの
 | `gh` 2.101.0 | MITおよびGo依存物の個別ライセンス | 条件付きで可 | ZIP内は本体LICENSEのみ。対象タグの依存物から第三者通知を生成し、必要なMIT/BSD/Apache表示を追加する。[GitHub CLI](https://github.com/cli/cli/tree/v2.101.0) |
 | `glab` 1.118.0 | MITおよびGo依存物の個別ライセンス | 条件付きで可 | ZIP内は本体LICENSEのみ。対象タグの依存物から第三者通知を生成する。[GitLab CLI](https://gitlab.com/gitlab-org/cli/-/tree/v1.118.0) |
 | `yamllint` 1.38.0 | GPL-3.0-or-later | 再配布可 | wheelはpure Pythonのソース形式で、ライセンス本文も収録する。未改変wheelを保持する。[PyPI](https://pypi.org/project/yamllint/1.38.0/) |
+| `vc-runtime` 14.44.35211 (`VC_redist.x64.exe`) | Microsoft Visual C++ 再頒布可能パッケージのライセンス条項、Visual Studio の Distributable Code 条項 | 要確認 | Distributable Code の許諾は、Visual Studio で開発したプログラムとともに配布する場合を対象とする。devbin-win がランタイム単体として公開配布してよいかは確認できていない。確認が済むまで公開版には含めない。[最新の Visual C++ 再頒布可能パッケージ](https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist) |
 
 ## 4. npm/pip依存成果物の公開時評価
 

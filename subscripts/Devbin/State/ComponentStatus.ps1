@@ -417,7 +417,9 @@ function Get-ComponentStatus {
         }
     } else {
         # マニフェスト未登録かつファイルが存在する場合はレガシー導入状態と判定
-        if ($detectFiles.Count -gt 0) {
+        # レガシー導入は devbin-win の配下 (bin) にだけ適用します。公式の導入先 (HOME 配下や %LOCALAPPDATA%) にあるものは
+        # 公式インストーラーなど devbin-win 外部で導入されたものとして NotInstalled を返し、メニューで External として扱います。
+        if ($detectFiles.Count -gt 0 -and -not (Test-ComponentOfficialRooted -PackageConfig $PackageConfig)) {
             $filesExist = Test-ComponentFiles -InstallDir $rootDir -DetectFiles $detectFiles
             if ($filesExist) {
                 return "Legacy"

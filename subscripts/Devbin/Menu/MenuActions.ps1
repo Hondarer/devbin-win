@@ -17,7 +17,8 @@ function Apply-CheckedState {
         -Statuses $State.Statuses `
         -Manifest $State.Manifest `
         -InstallDir $State.InstallDir `
-        -PackagesDir $State.PackagesDir
+        -PackagesDir $State.PackagesDir `
+        -DisableReasons $State.DisableReasons
 
     if (-not $plan.Success) {
         [Console]::Clear()
@@ -117,6 +118,15 @@ function Show-ChangePlan {
         Write-Host " アンインストール:"
         foreach ($entry in $Plan.Uninstall) {
             Write-Host "   - $($entry.Name)"
+        }
+        Write-Host ""
+    }
+
+    $forgetEntries = @($Plan.Forget | Where-Object { $_ })
+    if ($forgetEntries.Count -gt 0) {
+        Write-Host " 登録の解除 (ファイルは変更しません):"
+        foreach ($entry in $forgetEntries) {
+            Write-Host "   x $($entry.Name)"
         }
         Write-Host ""
     }

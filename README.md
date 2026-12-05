@@ -423,6 +423,38 @@ Claude Code CLI は既定値では選択されていないため、コンポー�
 利用には Claude の契約 (Pro / Max / Team / Enterprise) または Claude Console のアカウントが必要です。
 導入後は Claude Code 自身が更新するため、上記の版は初回導入と明示的な再インストールで使用する版です。
 
+### Kiro CLI
+
+from [Kiro CLI](https://kiro.dev/docs/cli/)
+
+- [install.ps1](https://cli.kiro.dev/install.ps1)
+    - [kiro-cli-x86_64-pc-windows-msvc.msi (3.7.1)](https://prod.download.cli.kiro.dev/stable/3.7.1/kiro-cli-x86_64-pc-windows-msvc.msi)
+
+Windows 向けには MSI のみが配布されています。
+`kiro-cli update` による自己更新は、新しい版の MSI を既定の導入先 `%LOCALAPPDATA%\Kiro-Cli` へインストールします。
+そのため devbin-win も、公式インストーラー (`install.ps1`) と同じく `msiexec /i` で MSI をユーザー単位にインストールし、`bin` には配置しません (管理者権限は不要)。
+製品登録 (「インストールされているアプリ」の Kiro CLI) と、ユーザー PATH への `%LOCALAPPDATA%\Kiro-Cli\` の追加は MSI が行います。
+アンインストールと再インストールでは、devbin-win が `msiexec /x` で製品を削除します。Kiro CLI が実行時に作成するデータ (`data.sqlite3` など) は、公式のアンインストールと同じく `%LOCALAPPDATA%\Kiro-Cli` に残ります。
+公式インストーラーで導入済みの場合など、devbin-win の登録が無い場合は、コンポーネント マネージャーで `External` と表示します。
+完全アンインストールは Kiro CLI を残します。devbin-win の配下には Kiro CLI の永続ファイルが無いためです。
+`kiro-cli.exe` は Visual C++ ランタイムを必要としますが、MSI と `install.ps1` のどちらも Visual C++ ランタイムを導入しません。そのため Kiro CLI は Visual C++ Runtime に依存し、PATH 上の `bin` に置いた DLL を読み込みます。
+Kiro CLI は既定値では選択されていないため、コンポーネント マネージャーで選択して導入してください。
+利用には `kiro-cli login` によるサインインが必要です。
+導入後は Kiro CLI 自身が更新するため、上記の版は初回導入と明示的な再インストールで使用する版です。
+
+### Visual C++ Runtime
+
+from [Microsoft Visual C++ 再頒布可能パッケージ](https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist)
+
+- [vc_redist.x64.exe (最新版)](https://aka.ms/vs/17/release/vc_redist.x64.exe)
+    - [VC_redist.x64.exe (14.44.35211)](https://download.visualstudio.microsoft.com/download/pr/e9604e21-4b79-4096-a4b3-1b63d4b55b4d/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe)
+
+`VC_redist.x64.exe` はシステムへ導入するインストーラーのため、devbin-win は実行しません。
+インストーラーに添付された `vc_runtimeMinimum_x64.msi` を取り出して `msiexec /a` で展開し、`msvcp140.dll` や `vcruntime140.dll` などの DLL だけを `bin` へ配置します。
+`bin` 直下の実行ファイルは同じフォルダーの DLL を、`bin` 以外にある実行ファイル (例: `%LOCALAPPDATA%\Kiro-Cli\kiro-cli.exe`) は PATH 上の `bin` の DLL を読み込みます。
+システムに Visual C++ 再頒布可能パッケージが導入済み (System32 に DLL がある) の場合は、コンポーネント マネージャーで `External` と表示し、依存するコンポーネントはシステムの DLL を使用します。
+システムに Visual C++ ランタイムが無い PC では、導入後に起動した他のプログラム (例: Microsoft Edge) も PATH 上の `bin` の DLL を読み込むことがあります。DLL が使用中で削除できない場合は、OS を再起動してから改めて完全アンインストールを実行してください。
+
 ### GitLab CLI
 
 from [gitlab-org/cli](https://gitlab.com/gitlab-org/cli)

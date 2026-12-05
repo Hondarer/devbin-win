@@ -60,7 +60,8 @@ function Test-ComponentInsideTargetDirectory {
 }
 
 # 選択状態およびコンポーネント状態から操作計画を生成します。
-# 戻り値: Success / Errors / Install / Reinstall / Uninstall / IsEmpty
+# 戻り値: Success / Errors / Install / Reinstall / Uninstall / Forget / IsEmpty
+#   Forget    : 選択が外された Broken の項目。ファイルは変更せず、マニフェストの登録だけを解除します
 #   Install   : 依存先を優先する順序
 #   Uninstall : 依存元を優先する順序
 function New-ComponentChangePlan {
@@ -72,14 +73,18 @@ function New-ComponentChangePlan {
         [hashtable]$Statuses,
         [hashtable]$Manifest,
         [string]$InstallDir,
-        [string]$PackagesDir = ""
+        [string]$PackagesDir = "",
+        # メニューの無効化理由 (ShortName -> "External" など)。External の依存先は devbin-win 外部で満たされているものとして扱います。
+        [hashtable]$DisableReasons = @{}
     )
 
     $installedStatuses = @("Installed", "Legacy", "Updateable")
+    $externalNames = @($DisableReasons.Keys | Where-Object { [string]$DisableReasons[$_] -eq "External" })
 
     $toInstall = @()
     $toReinstall = @()
     $toUninstall = @()
+    $toForget = @()
 
     foreach ($item in $Items) {
         $shortName = [string]$item.ShortName
@@ -94,6 +99,9 @@ function New-ComponentChangePlan {
             $toReinstall += $item
         } elseif (-not $isChecked -and ($installedStatuses -contains $status)) {
             $toUninstall += $item
+        } elseif (-not $isChecked -and $status -eq "Broken") {
+            # 実体が失われた項目 (例: プログラムの追加と削除でアンインストールされた Kiro CLI) は、登録だけを解除します。
+            $toForget += New-ComponentChangeEntry -Action "Forget" -PackageConfig $item
         }
     }
 
@@ -132,6 +140,7 @@ function New-ComponentChangePlan {
             if (-not $depItem) { continue }
             if ($Checked[$dep]) { continue }
             if ($installedStatuses -contains [string]$Statuses[$dep]) { continue }
+            if ($externalNames -contains $dep) { continue }
             $errors += "$($item.Name) には $($depItem.Name) が必要です"
         }
     }
@@ -181,6 +190,8 @@ function New-ComponentChangePlan {
                     continue
                 }
                 if ($installedStatuses -contains $status) { continue }
+                # devbin-win 外部に導入済みの依存先は、新たに導入しません。
+                if ($externalNames -contains $shortName -and $status -eq "NotInstalled") { continue }
 
                 $installEntries += New-ComponentChangeEntry -Action "Install" -PackageConfig $package
             }
@@ -204,7 +215,7 @@ function New-ComponentChangePlan {
         }
     }
 
-    $total = $installEntries.Count + $reinstallEntries.Count + $uninstallEntries.Count
+    $total = $installEntries.Count + $reinstallEntries.Count + $uninstallEntries.Count + $toForget.Count
 
     return [PSCustomObject]@{
         Success   = ($errors.Count -eq 0)
@@ -212,6 +223,7 @@ function New-ComponentChangePlan {
         Install   = @($installEntries)
         Reinstall = @($reinstallEntries)
         Uninstall = @($uninstallEntries)
+        Forget    = @($toForget)
         IsEmpty   = ($total -eq 0)
     }
 }
@@ -325,6 +337,22 @@ function Invoke-ComponentChangePlan {
                 $results += New-ComponentChangeResult -Status "Failed" -ShortName $entry.ShortName -Message "アンインストールに失敗しました"
             }
         }
+    }
+
+    # 選択が外された Broken の項目は、ファイルを変更せず、マニフェストの登録だけを解除します。
+    $forgetEntries = @($Plan.Forget | Where-Object { $_ })
+    if (-not $aborted -and $forgetEntries.Count -gt 0) {
+        foreach ($entry in $forgetEntries) {
+            Remove-ComponentFromManifest -Manifest $Manifest -ShortName $entry.ShortName
+            if (-not (Write-Manifest -InstallDir $InstallDir -Manifest $Manifest)) {
+                $results += New-ComponentChangeResult -Status "Aborted" -ShortName $entry.ShortName -Message $abortMessage
+                $aborted = $true
+                break
+            }
+            $results += New-ComponentChangeResult -Status "Forgotten" -ShortName $entry.ShortName -Message "登録を解除しました (ファイルは変更していません)"
+        }
+        # 登録を解除した項目の PATH を管理対象から外します。
+        Sync-ComponentManagerPath -InstallDir $InstallDir -Packages $Packages -Manifest $Manifest
     }
 
     $succeededAll = ($aborted -eq $false) -and (@($results | Where-Object { $_.Status -eq "Failed" -or $_.Status -eq "Skipped" }).Count -eq 0)

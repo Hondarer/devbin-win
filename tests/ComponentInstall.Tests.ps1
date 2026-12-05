@@ -158,7 +158,8 @@ Describe "HOME 配下へ導入するコンポーネント (InstallRoot = Home)" 
 
             New-Item -ItemType File -Path (Join-Path $homeDir ".local\bin\app.exe") -Force | Out-Null
             Get-ComponentStatus -Manifest $manifest -InstallDir $installDir -PackageConfig $pkg | Should Be "Installed"
-            Get-ComponentStatus -Manifest (New-TestManifest) -InstallDir $installDir -PackageConfig $pkg | Should Be "Legacy"
+            # Legacy は devbin-win の配下 (bin) にだけ適用します。公式の導入先にある未登録のものは、メニューで External として扱います。
+            Get-ComponentStatus -Manifest (New-TestManifest) -InstallDir $installDir -PackageConfig $pkg | Should Be "NotInstalled"
             $global:DevbinTestVersionPathParams = @{ InstallDir = $installDir; PackageConfig = $pkg }
             $versionPath = InModuleScope Devbin { Get-SelfUpdatingVersionPath @global:DevbinTestVersionPathParams }
             $versionPath | Should Be (Join-Path $homeDir ".local\bin\app.exe")

@@ -69,6 +69,7 @@ packages.psd1 は PowerShell データファイル (.psd1) 形式で記述され
 | SkipIfCommand | このコマンドが PATH にある場合は PathDirs の追加をスキップ | string | なし (常に追加) |
 | DisableIfCommand | このコマンドが devbin-win 外部の PATH に見つかった場合、メニューでのインストール操作を無効化する。インストール済みであればアンインストールは可能 | string | なし (常に有効) |
 | DisableIfFont | このフォント名を持つ登録が HKCU/HKLM にあり、かつ HKCU の value data が devbin-win 配下を指していない場合、メニューでのインストール操作を無効化する。UI 表示は `External` に統一 | string | なし (常に有効) |
+| DisableIfSystemFiles | 指定したファイルがすべてシステム ディレクトリ (System32) にある場合、`External` としてメニューでのインストール操作を無効化する | string[] | なし (常に有効) |
 | MenuGroup | メニューの体系名。定義順で体系が変わる位置に選択できない区切りを表示 | string | なし (区切りなし) |
 | Hidden | `$true` なら CLI メニューに表示しない | bool | `$false` (表示) |
 | DefaultChecked | 初回導入時に、メニューで最初からチェック状態にするか | bool | `$false` (チェックしない) |
@@ -76,7 +77,9 @@ packages.psd1 は PowerShell データファイル (.psd1) 形式で記述され
 | VersionArgs | メニューの版表示で、実行ファイルに版情報が無い場合に版を出力させる引数。`SelfUpdating = $true` の導入済みの実行ファイルと、`DisableIfCommand` で検出した外部の実行ファイルに使用する | string[] | `@()` (実行しない) |
 | VersionOutputPattern | 版情報またはコマンド出力から版を抜き出す正規表現。キャプチャ グループがある場合は、値のあるグループを `.` で連結する | string | `\d+(?:\.\d+)+` |
 | CleanupPatterns | ツールが実行時に生成し、マニフェストに記録されないファイルのパターン ($InstallDir からの相対パス)。アンインストール時と再インストール時に削除する | string[] | `@()` (追加削除なし) |
-| InstallRoot | `"Home"` なら、公式インストーラーの導入先 (HOME 配下) へ導入するパッケージとして扱い、`PathDirs`、`DetectFiles`、`CleanupPatterns` を HOME からの相対パスで解決する | string | なし ($InstallDir 基準) |
+| InstallRoot | `"Home"` または `"LocalAppData"` なら、公式インストーラーの導入先 (HOME 配下または %LOCALAPPDATA% 配下) へ導入するパッケージとして扱い、`PathDirs`、`DetectFiles`、`CleanupPatterns` をその基準ディレクトリからの相対パスで解決する | string | なし ($InstallDir 基準) |
+| MsiUpgradeCode | `MsiInstall` 戦略で、アンインストール対象の製品を特定する MSI の UpgradeCode | string | なし |
+| MsiProductName | `MsiInstall` 戦略で、アンインストール対象として照合する MSI の製品名 | string | なし |
 | InstallArguments | `NativeInstaller` 戦略で実行ファイルに渡す引数。`<Version>` は `Version` に置き換える | string[] | なし |
 
 ### DependsOn
@@ -89,6 +92,9 @@ DependsOn = @("jdk")                  # JDK が必要
 DependsOn = @("innoextract")          # innoextract が必要
 DependsOn = @("mingw64-gcc-libs", "mingw64-libiconv", "mingw64-gettext-runtime")
 ```
+
+依存先がメニューで `External` (`DisableIfCommand`、`DisableIfFont`、`DisableIfSystemFiles` で devbin-win 外部に導入済みと判定) の場合は、依存を満たしているものとして扱い、依存先を選択していなくても依存元を導入できます。依存先は新たに導入しません。
+完全オフラインモードで資材が無い `Unavailable` の依存先は、依存を満たしているとはみなしません。
 
 ### PathDirs
 
@@ -191,15 +197,21 @@ CleanupPatterns = @("copilot.exe.old-*")
 
 ### InstallRoot
 
-公式インストーラーが決める導入先 (HOME 配下) へ導入するパッケージに `InstallRoot = "Home"` を指定します。
-HOME はユーザー環境変数 `HOME` の値で、未設定の場合は devbin-win が HOME として設定する `data` です。
-`PathDirs`、`DetectFiles`、`CleanupPatterns` は HOME からの相対パスで解決し、bin には何も配置しません。
+公式インストーラーが決める導入先へ導入するパッケージに `InstallRoot` を指定します。
+ツール自身が公式の導入先へ自己更新する場合に、devbin-win の導入先と食い違わないようにするための指定です。
 
-HOME 配下は他のツールと共有するため、次のように扱います。
+| 値 | 基準ディレクトリ | 用途 |
+|----|------------------|------|
+| `"Home"` | HOME (ユーザー環境変数 `HOME` の値。未設定の場合は devbin-win が HOME として設定する `data`) | Claude Code CLI |
+| `"LocalAppData"` | `%LOCALAPPDATA%` | Kiro CLI (MSI の既定の導入先 `%LOCALAPPDATA%\Kiro-Cli`) |
 
-- 削除: `DetectFiles` と `CleanupPatterns` に一致するファイルだけを削除し、ディレクトリ単位の削除は行いません。
-- PATH: devbin-win が導入したとき、または実体が無くなったときだけ管理対象にします。公式インストーラーで導入済み (実体あり、devbin-win 未登録) の場合は、利用者の PATH を変更しません。
-- `DisableIfCommand`: `PathDirs` が指す HOME 配下のコマンドは、devbin-win 自身のものとして扱います。
+`PathDirs`、`DetectFiles`、`CleanupPatterns` は基準ディレクトリからの相対パスで解決し、bin には何も配置しません。
+公式の導入先は他のツールやツール自身のデータと共有するため、次のように扱います。
+
+- 削除: `DetectFiles` と `CleanupPatterns` に一致するファイルだけを削除し、ディレクトリ単位の削除は行いません。`MsiInstall` 戦略では、先に `msiexec /x` で製品を削除します。
+- 状態: devbin-win の登録 (マニフェスト) が無い実体は、公式インストーラーなど devbin-win 外部で導入されたものとして `External` と表示し、導入を無効化します。`Legacy` は devbin-win の `bin` の中にだけ適用します。
+- PATH: devbin-win が導入したとき、または実体が無くなったときだけ管理対象にします。公式インストーラーで導入済み (実体あり、devbin-win 未登録) の場合は、利用者の PATH を変更しません。`MsiInstall` 戦略では MSI が PATH を追加・削除するため、devbin-win は PATH を変更しません。
+- `DisableIfCommand`: `PathDirs` が指す公式の導入先のコマンドは、devbin-win の登録がある場合に限り、devbin-win 自身のものとして扱います。
 
 ```powershell
 # Claude Code CLI の例: claude install で HOME\.local\bin と HOME\.local\share\claude へ導入する
@@ -251,6 +263,19 @@ VersionOutputPattern = '(\d+(?:\.\d+)+)(?:\.windows\.(\d+))?'
 DisableIfFont = "UDEV Gothic HSRFJPDOCEM"
 ```
 
+### DisableIfSystemFiles
+
+DLL などのランタイムを bin へ配置するパッケージで、同じファイルがシステム全体に導入済みの場合に、メニューからの新規インストールを無効化する目的で使用します。
+
+- 指定したファイル名がすべて `[Environment]::SystemDirectory` (通常は `C:\Windows\System32`) にある場合に `External` とする
+- 1 つでも欠けていれば有効のままとし、bin への配置を選べる
+- メニューの版の表示には、先頭のファイルの版情報を使用する
+- devbin-win に導入済みであれば、`External` でもアンインストールは可能 (`DisableIfCommand` と同じ)
+
+```powershell
+DisableIfSystemFiles = @("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+```
+
 ### 共通プロパティの詳細
 
 #### Name
@@ -290,6 +315,9 @@ packages フォルダー内の旧バージョンのアーカイブを見つけ�
 - `JarWithWrapper` - JAR + cmd ラッパー生成
 - `SingleExecutable` - 単一実行ファイルをコピー
 - `NativeInstaller` - 実行ファイル自身の導入コマンドで公式の手順どおりに導入
+- `MsiExtract` - MSI を msiexec /a で展開 (インストールなし) し、必要なファイルだけを bin へ配置
+- `MsiInstall` - MSI を msiexec /i で通常どおりインストール (製品登録と PATH の追加は MSI が行う)
+- `BurnMsiExtract` - WiX Burn 形式のインストーラーに添付された MSI を取り出し、msiexec /a で展開 (インストールなし) して必要なファイルだけを bin へ配置
 - `SelfExtractingArchive` - 自己解凍実行ファイルを実行
 - `InnoSetup` - innoextract で Inno Setup インストーラを解凍
 - `VSBuildTools` - Visual Studio Build Tools のセットアップ
@@ -552,6 +580,83 @@ NuGet、cloc、vswhere のように、配布物が単体の `.exe` で完結す�
 `DownloadFileName` は、保存ファイル名を明示的に固定したい場合に指定します。
 たとえば VS Code の公式固定版 URL は末尾が `stable` となるため、`DownloadFileName = "VSCode-win32-x64-1.143.1.zip"` のように指定します。
 未指定の場合であっても `Version` が定義されていれば、保存ファイル名は自動的にバージョン付きのファイル名へ正規化されます (区切り文字の差異は同一バージョンとして判定)。
+
+### MsiExtract 戦略
+
+MSI を `msiexec /a` (管理者展開) でインストールせずに一時フォルダーへ展開し、`FilePattern` に一致するファイルだけを bin へ配置します。
+製品登録、ユーザー PATH、レジストリは変更しません。
+現在この戦略を使うパッケージはありません。導入後に MSI で自己更新するツールには、導入先が食い違わないよう `MsiInstall` 戦略を使います。
+
+```powershell
+@{
+    Name = "Example Tool"
+    ShortName = "example"
+    ArchivePattern = "^example-\d+(\.\d+)+-x64\.msi$"
+    ExtractStrategy = "MsiExtract"
+    ExtractPath = "LocalApp\Example"
+    FilePattern = "^example\.exe$"
+}
+```
+
+**追加パラメーター**:
+- `ExtractPath` (オプション): 展開イメージの根からの相対パス。MSI のディレクトリ定義が `LocalAppDataFolder` 配下なら `LocalApp\...`、`ProgramFilesFolder` 配下なら `ProgramFiles\...` のように、展開イメージ上では標準フォルダーが短い名前になります。未指定なら展開イメージ全体が対象です
+- `FilePattern` (オプション): 配置するファイル名の正規表現。展開イメージには MSI 自身の複製も含まれるため、指定を推奨します
+
+`ExtractPath` 以下の相対パスを保ったまま bin へ配置します。一致するファイルが無い場合は失敗します。
+
+### MsiInstall 戦略
+
+公式インストーラーと同じく、MSI を `msiexec /i <msi> /quiet /norestart` で通常どおりインストールします。bin には何も配置しません。
+導入先、製品登録、ユーザー PATH の追加は MSI の定義に従います。`InstallRoot` と組み合わせ、`PathDirs` と `DetectFiles` を MSI の導入先に合わせます。
+アンインストールと再インストールでは、`MsiUpgradeCode` に関連付けられた製品のうち、製品名が `MsiProductName` と一致するものを `msiexec /x` で削除します。
+
+```powershell
+@{
+    Name = "Kiro CLI"
+    ShortName = "kiro-cli"
+    ArchivePattern = "^kiro-cli-\d+(\.\d+)+-x86_64-pc-windows-msvc\.msi$"
+    ExtractStrategy = "MsiInstall"
+    InstallRoot = "LocalAppData"
+    MsiUpgradeCode = "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}"
+    MsiProductName = "Kiro CLI"
+    PathDirs = @("Kiro-Cli")
+    DetectFiles = @("Kiro-Cli\kiro-cli.exe")
+    DownloadUrl = "https://prod.download.cli.kiro.dev/stable/3.7.1/kiro-cli-x86_64-pc-windows-msvc.msi"
+}
+```
+
+**追加パラメーター**:
+- `MsiUpgradeCode` (必須): MSI の Property テーブルの UpgradeCode。版をまたいで同じ値で、導入済みの製品を特定します
+- `MsiProductName` (必須): MSI の ProductName。UpgradeCode が他の製品と重複している場合に、別の製品を削除しないよう照合します
+
+終了コード 0、3010 (再起動が必要)、1641 (再起動を開始) を成功とします。削除時は 1605 (製品が既に無い) も成功とします。
+MSI が PATH を追加・削除するため、devbin-win はこのパッケージの PATH を変更しません。MSI が書いた文字列を書き換えると、MSI の更新やアンインストールが自身のエントリを見つけられず、重複や削除漏れが起きるためです。
+
+### BurnMsiExtract 戦略
+
+WiX Burn 形式のインストーラーを実行せず、添付された MSI を取り出して `msiexec /a` で展開し、`FilePattern` に一致するファイルだけを bin へ配置します。
+システム ディレクトリ、レジストリ、製品登録は変更しません。
+
+```powershell
+@{
+    Name = "Visual C++ Runtime"
+    ShortName = "vc-runtime"
+    ArchivePattern = "^VC_redist\.x64-\d+(\.\d+)+\.exe$"
+    ExtractStrategy = "BurnMsiExtract"
+    BurnPackages = @("vcRuntimeMinimum_x64")
+    ExtractPath = "System64"
+    FilePattern = "\.dll$"
+    DownloadFileName = "VC_redist.x64-14.44.35211.exe"
+    DisableIfSystemFiles = @("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+}
+```
+
+**追加パラメーター**:
+- `BurnPackages` (必須): 取り出す MSI のパッケージ ID の配列。インストーラー内の定義ファイル (BurnManifest) の `MsiPackage` の `Id` を指定します
+- `ExtractPath` (オプション): 各 MSI の展開イメージの根からの相対パス。`System64Folder` 配下のファイルは `System64` に展開されます
+- `FilePattern` (オプション): 配置するファイル名の正規表現
+
+処理の詳細は [extract-strategies-specification.md](./extract-strategies-specification.md) を参照してください。
 
 ### SelfExtractingArchive 戦略
 

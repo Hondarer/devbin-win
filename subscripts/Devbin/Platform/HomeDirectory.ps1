@@ -50,22 +50,29 @@ function Get-DevbinHomeDirectory {
     return $homePath
 }
 
-# パッケージが公式インストーラーの導入先 (HOME 配下) に導入されるかを判定
-function Test-ComponentHomeRooted {
+# パッケージが bin ではなく公式インストーラーの既定の導入先 (InstallRoot = "Home" または "LocalAppData") に導入されるかを判定
+# 公式の導入先は公式インストーラーやツール自身の自己更新と共有するため、PATH とファイルの扱いを bin とは分けます。
+function Test-ComponentOfficialRooted {
     param([hashtable]$PackageConfig)
 
-    return ($null -ne $PackageConfig -and $PackageConfig.ContainsKey("InstallRoot") -and [string]$PackageConfig.InstallRoot -eq "Home")
+    if ($null -eq $PackageConfig -or -not $PackageConfig.ContainsKey("InstallRoot")) {
+        return $false
+    }
+    return (@("Home", "LocalAppData") -contains [string]$PackageConfig.InstallRoot)
 }
 
 # DetectFiles、PathDirs、CleanupPatterns の相対パスの基準ディレクトリを取得
-# InstallRoot = "Home" のパッケージは HOME、それ以外は InstallDir (bin) を基準にします。
+# InstallRoot = "Home" のパッケージは HOME、"LocalAppData" のパッケージは %LOCALAPPDATA%、それ以外は InstallDir (bin) を基準にします。
 function Get-ComponentRootDirectory {
     param(
         [string]$InstallDir,
         [hashtable]$PackageConfig
     )
 
-    if (Test-ComponentHomeRooted -PackageConfig $PackageConfig) {
+    if (Test-ComponentOfficialRooted -PackageConfig $PackageConfig) {
+        if ([string]$PackageConfig.InstallRoot -eq "LocalAppData") {
+            return [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+        }
         return (Get-DevbinHomeDirectory)
     }
     return $InstallDir

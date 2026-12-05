@@ -64,6 +64,15 @@ function Invoke-ExtractStrategy {
             "NativeInstaller" {
                 Invoke-NativeInstallerExtract -ArchiveFile $ArchiveFile -TempDir $TempDir -Config $PackageConfig
             }
+            "MsiExtract" {
+                Invoke-MsiExtractExtract -ArchiveFile $ArchiveFile -BinDir $BinDir -TempDir $TempDir -Config $PackageConfig
+            }
+            "MsiInstall" {
+                Invoke-MsiInstallExtract -ArchiveFile $ArchiveFile -TempDir $TempDir -Config $PackageConfig
+            }
+            "BurnMsiExtract" {
+                Invoke-BurnMsiExtractExtract -ArchiveFile $ArchiveFile -BinDir $BinDir -TempDir $TempDir -Config $PackageConfig
+            }
             "SelfExtractingArchive" {
                 $targetPath = Invoke-SelfExtractingArchiveExtract `
                     -ArchiveFile $ArchiveFile `

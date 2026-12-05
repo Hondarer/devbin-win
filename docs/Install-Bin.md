@@ -14,7 +14,7 @@
 Manage-Bin.cmd
 ```
 
-VS Code、Visual Studio Build Tools、GitHub Copilot CLI、Antigravity CLI、Claude Code CLI は既定値では選択されません。
+VS Code、Visual Studio Build Tools、Visual C++ Runtime、GitHub Copilot CLI、Antigravity CLI、Claude Code CLI、Kiro CLI は既定値では選択されません。
 必要な場合は Space キーで選択してから Enter キーを押してください。
 すべて導入する場合は A キーで全選択します。
 
@@ -342,7 +342,7 @@ Claude Code の設定は、HOME ではなく Windows のユーザー プロフ�
 既存の `%USERPROFILE%\.claude` の内容は移さないため、引き継ぐ場合は手動でコピーしてください。
 `.claude.json` がこの変数で一緒に移るかは、公式ドキュメントに記載がありません。
 
-公式インストーラーで同じ導入先へ導入済みの場合は、コンポーネント マネージャーで `Legacy` と表示し、その PATH は変更しません。
+公式インストーラーで同じ導入先へ導入済み (devbin-win の登録が無い) の場合は、コンポーネント マネージャーで `External` と表示して導入を無効化し、その PATH は変更しません。`Legacy` は devbin-win の `bin` の中にだけ適用します。
 HOME 以外の場所 (`%USERPROFILE%\.local\bin` など) にある `claude.exe` や npm で導入した `claude` が PATH 上に見つかった場合は、`External` と表示して導入を無効化し、既存の Claude Code CLI を優先します。
 
 ### glab について
@@ -433,6 +433,22 @@ MinGW 用 Windows Terminal プロファイルはパスを含まないため、�
 - ユーザー環境変数 `POWERSHELL_TELEMETRY_OPTOUT=1` を設定し、PowerShell のテレメトリを無効化します
 - Windows PowerShell 5.1 は置き換えず、並行して利用できます
 - システムに devbin-win 外の `pwsh.exe` が存在する場合、コンポーネント マネージャーでは `External` と表示して導入を無効化し、既存の PowerShell 7 を優先します
+
+### Visual C++ Runtime
+
+- `VC_redist.x64.exe` は実行せず、添付された MSI を `msiexec /a` で展開して、`msvcp140.dll` や `vcruntime140.dll` などの DLL を `bin` 直下へ配置します。システム ディレクトリとレジストリは変更しません
+- システムに Visual C++ 再頒布可能パッケージが導入済み (System32 に `msvcp140.dll`、`msvcp140_1.dll`、`vcruntime140.dll`、`vcruntime140_1.dll` がすべてある) の場合、コンポーネント マネージャーでは `External` と表示して導入を無効化し、システムの DLL を優先します
+- Kiro CLI はこのコンポーネントに依存します。`External` の場合は、Visual C++ Runtime を選択せずに Kiro CLI だけを導入できます。`External` でない場合は、Kiro CLI と一緒に選択してください
+- `bin` はユーザー PATH にあるため、システムに Visual C++ ランタイムが無い PC では、導入後に起動した他のプログラム (例: Microsoft Edge) も `bin` の DLL を読み込むことがあります (Windows の DLL の探索順序が、プログラムのフォルダー、System32、PATH の順であるため)。この場合、DLL が使用中のため、アンインストールや完全アンインストールで DLL を削除できないことがあります。完全アンインストールは OS の再起動を案内するので、再起動した後に改めて完全アンインストールを実行してください
+
+### Kiro CLI
+
+- 公式インストーラー (`install.ps1`) と同じく、MSI を `msiexec /i` でユーザー単位にインストールします。導入先は `%LOCALAPPDATA%\Kiro-Cli` で、管理者権限は不要です
+- 製品登録 (「インストールされているアプリ」の Kiro CLI) と、ユーザー PATH への `%LOCALAPPDATA%\Kiro-Cli\` の追加は MSI が行います。`kiro-cli update` による自己更新も同じ導入先を更新します
+- アンインストールと再インストールでは、`msiexec /x` で製品を削除します。自己更新で新しい版になっていても、再インストールで packages の版に戻せます。`%LOCALAPPDATA%\Kiro-Cli` の実行時データ (`data.sqlite3` など) は残ります
+- 公式インストーラーで導入済みの場合など、devbin-win の登録が無い `kiro-cli.exe` がある場合は、`%LOCALAPPDATA%\Kiro-Cli` にあっても `External` と表示して導入を無効化します
+- devbin-win で導入した後に「インストールされているアプリ」(プログラムの追加と削除) からアンインストールすると、`Broken` と表示します。チェックを外して適用すると登録だけを解除し、チェックしたまま適用すると再インストールします
+- 完全アンインストールは `bin` を対象とするため、Kiro CLI は残します。devbin-win の配下には Kiro CLI の永続ファイルが無いためです。残った Kiro CLI は、以後 `External` と表示します。Visual C++ ランタイムをシステムに持たない PC では、Visual C++ Runtime を導入し直すまで Kiro CLI は起動しません
 
 ### Git
 
@@ -546,6 +562,13 @@ GitHub Copilot CLI のように自己更新するツールと、`External` (devb
 
 依存コンポーネントが未インストールの場合は、確認後に自動インストールされます。
 依存元コンポーネントが存在する状態でアンインストールを試行した場合は、警告が表示されます。
+
+### Broken の項目の扱い
+
+`Broken` は、devbin-win の登録 (マニフェスト) があるのに実体のファイルが見つからない状態です。
+チェックしたまま適用すると再インストールして修復します。
+チェックを外して適用すると、ファイルは変更せず、登録だけを解除します (確認画面では「登録の解除」と表示します)。
+devbin-win の外 (例: 「インストールされているアプリ」) でアンインストールした項目は、チェックを外して適用すると表示が整理されます。
 
 個別インストール時に必要なアーカイブが `packages` フォルダーに存在しない場合は、選択したコンポーネントおよび不足している依存コンポーネントのみを自動ダウンロードします。
 

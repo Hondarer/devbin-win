@@ -46,7 +46,109 @@ function Invoke-TestPlan {
         -Statuses $State.Statuses `
         -Manifest $State.Manifest `
         -InstallDir "C:\nonexistent-devbin-test" `
-        -PackagesDir "C:\nonexistent-devbin-test"
+        -PackagesDir "C:\nonexistent-devbin-test" `
+        -DisableReasons $(if ($State.ContainsKey("DisableReasons")) { $State.DisableReasons } else { @{} })
+}
+
+Describe "Broken の選択を外したときの登録解除" {
+
+    $packages = @(
+        (New-TestPackage -ShortName "lost" -PathDirs @("lost")),
+        (New-TestPackage -ShortName "keep")
+    )
+
+    It "選択を外した Broken は Forget になり、チェックしたままなら再インストールになる" {
+        $state = New-TestPlanState -Packages $packages -Statuses @{ lost = "Broken"; keep = "Installed" } -Checked @{ keep = $true }
+        $plan = Invoke-TestPlan -State $state
+
+        $plan.Success | Should Be $true
+        $plan.IsEmpty | Should Be $false
+        (@($plan.Forget | ForEach-Object { $_.ShortName }) -join ",") | Should Be "lost"
+        @($plan.Uninstall).Count | Should Be 0
+        @($plan.Reinstall).Count | Should Be 0
+
+        $state = New-TestPlanState -Packages $packages -Statuses @{ lost = "Broken"; keep = "Installed" } -Checked @{ lost = $true; keep = $true }
+        $plan = Invoke-TestPlan -State $state
+        (@($plan.Reinstall | ForEach-Object { $_.ShortName }) -join ",") | Should Be "lost"
+        @($plan.Forget).Count | Should Be 0
+    }
+
+    It "Forget はファイルを変更せず、マニフェストの登録だけを解除して保存する" {
+        $installDir = New-TestDirectory
+        try {
+            $kept = Join-Path $installDir "lost\remaining.txt"
+            New-Item -ItemType File -Path $kept -Force | Out-Null
+            $manifest = New-TestManifest -Components @{ lost = (New-TestManifestEntry -Files @("lost\remaining.txt")); keep = (New-TestManifestEntry -Files @()) }
+            Mock Sync-ComponentManagerPath -ModuleName Devbin { }
+            Mock Uninstall-Component -ModuleName Devbin { $true }
+            $plan = [PSCustomObject]@{
+                Success = $true; Errors = @(); Install = @(); Reinstall = @(); Uninstall = @()
+                Forget = @([PSCustomObject]@{ Action = "Forget"; ShortName = "lost"; Name = "Lost"; IsLegacy = $false })
+                IsEmpty = $false
+            }
+
+            $outcome = Invoke-ComponentChangePlan -Plan $plan -Packages $packages -InstallDir $installDir -ScriptDir $installDir -Manifest $manifest
+
+            $outcome.Success | Should Be $true
+            $outcome.Results[0].Status | Should Be "Forgotten"
+            $manifest.components.ContainsKey("lost") | Should Be $false
+            $manifest.components.ContainsKey("keep") | Should Be $true
+            Test-Path -LiteralPath $kept | Should Be $true
+            (Read-Manifest -InstallDir $installDir).components.ContainsKey("lost") | Should Be $false
+            Assert-MockCalled Uninstall-Component -ModuleName Devbin -Times 0 -Exactly
+            Assert-MockCalled Sync-ComponentManagerPath -ModuleName Devbin -Times 1 -Exactly
+        } finally {
+            Remove-TestDirectory -Path $installDir
+        }
+    }
+}
+
+Describe "New-ComponentChangePlan の External の依存先" {
+
+    $packages = @(
+        (New-TestPackage -ShortName "runtime"),
+        (New-TestPackage -ShortName "tool" -DependsOn @("runtime"))
+    )
+
+    It "依存先が External なら、未選択でも依存を満たしたものとし、依存先を導入しない" {
+        $state = New-TestPlanState -Packages $packages -Checked @{ tool = $true }
+        $state.DisableReasons = @{ runtime = "External"; tool = "" }
+        $plan = Invoke-TestPlan -State $state
+
+        $plan.Success | Should Be $true
+        (@($plan.Install | ForEach-Object { $_.ShortName }) -join ",") | Should Be "tool"
+    }
+
+    It "依存先が External でなければ、未選択の依存先はこれまでどおりエラーにする" {
+        $state = New-TestPlanState -Packages $packages -Checked @{ tool = $true }
+        $state.DisableReasons = @{ runtime = ""; tool = "" }
+        $plan = Invoke-TestPlan -State $state
+
+        $plan.Success | Should Be $false
+        ($plan.Errors -join " ") | Should Match "runtime"
+    }
+
+    It "依存先が Unavailable (オフラインで資材なし) なら依存を満たしたとはみなさない" {
+        $state = New-TestPlanState -Packages $packages -Checked @{ tool = $true }
+        $state.DisableReasons = @{ runtime = "Unavailable"; tool = "" }
+        $plan = Invoke-TestPlan -State $state
+
+        $plan.Success | Should Be $false
+    }
+
+    It "External でも devbin-win に導入済みの依存先は、削除を依存元が止める" {
+        $manifest = New-TestManifest -Components @{
+            runtime = (New-TestManifestEntry)
+            tool    = (New-TestManifestEntry)
+        }
+        $state = New-TestPlanState -Packages $packages -Manifest $manifest `
+            -Checked @{ tool = $true } -Statuses @{ runtime = "Installed"; tool = "Installed" }
+        $state.DisableReasons = @{ runtime = "External"; tool = "" }
+        $plan = Invoke-TestPlan -State $state
+
+        $plan.Success | Should Be $false
+        ($plan.Errors -join " ") | Should Match "runtime"
+    }
 }
 
 Describe "New-ComponentChangePlan" {

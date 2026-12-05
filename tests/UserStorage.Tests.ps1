@@ -309,6 +309,15 @@ InModuleScope Devbin {
             Get-ComponentRootDirectory -InstallDir 'C:\bin' -PackageConfig @{ ShortName = 'claude'; InstallRoot = 'Home' } | Should Be 'D:\home\me'
             Get-ComponentRootDirectory -InstallDir 'C:\bin' -PackageConfig @{ ShortName = 'gh' } | Should Be 'C:\bin'
         }
+        It 'resolves InstallRoot = LocalAppData to %LOCALAPPDATA% regardless of HOME' {
+            Mock Get-DevbinUserEnvironmentValue { 'D:\home\me' } -ParameterFilter { $Name -eq 'HOME' }
+            $localAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+            Get-ComponentRootDirectory -InstallDir 'C:\bin' -PackageConfig @{ ShortName = 'kiro-cli'; InstallRoot = 'LocalAppData' } | Should Be $localAppData
+            Test-ComponentOfficialRooted -PackageConfig @{ InstallRoot = 'LocalAppData' } | Should Be $true
+            Test-ComponentOfficialRooted -PackageConfig @{ InstallRoot = 'Home' } | Should Be $true
+            Test-ComponentOfficialRooted -PackageConfig @{ InstallRoot = 'Other' } | Should Be $false
+            Test-ComponentOfficialRooted -PackageConfig @{ ShortName = 'gh' } | Should Be $false
+        }
         It 'creates the parent directory for a variable that points at a file' {
             @(Initialize-DevbinComponentStorage -ShortName 'nodejs') -contains 'NPM_CONFIG_USERCONFIG' | Should Be $true
             Test-Path (Get-DevbinDataDirectory) | Should Be $true

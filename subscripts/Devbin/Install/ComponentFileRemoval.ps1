@@ -84,9 +84,13 @@ function Remove-ComponentInstalledFiles {
         [string[]]$Files = @()
     )
 
-    # HOME 配下へ導入したコンポーネントは、公式のアンインストール手順と同じく、DetectFiles と CleanupPatterns に一致するファイルだけを削除します。
-    # HOME 配下のディレクトリ (.local など) は他のツールと共有するため、ディレクトリ単位の削除は行いません。
-    if (Test-ComponentHomeRooted -PackageConfig $PackageConfig) {
+    # 公式の導入先 (HOME 配下や %LOCALAPPDATA%) へ導入したコンポーネントは、公式のアンインストール手順と同じく、DetectFiles と CleanupPatterns に一致するファイルだけを削除します。
+    # 公式の導入先のディレクトリ (.local など) は他のツールやツール自身のデータと共有するため、ディレクトリ単位の削除は行いません。
+    if (Test-ComponentOfficialRooted -PackageConfig $PackageConfig) {
+        # MSI でインストールしたものは msiexec /x で削除し、製品登録と MSI が追加した PATH も取り除きます。
+        if ([string]$PackageConfig.ExtractStrategy -eq "MsiInstall") {
+            Invoke-MsiProductUninstall -Config $PackageConfig | Out-Null
+        }
         $rootDir = Get-ComponentRootDirectory -InstallDir $InstallDir -PackageConfig $PackageConfig
         Remove-ComponentCleanupFiles -ShortName $ShortName -PackageConfig $PackageConfig -InstallDir $rootDir -Manifest $Manifest
         $detectFiles = if ($PackageConfig.ContainsKey("DetectFiles")) { @($PackageConfig.DetectFiles) } else { @() }

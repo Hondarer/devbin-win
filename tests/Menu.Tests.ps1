@@ -244,6 +244,66 @@ Describe "Initialize-MenuState" {
             { Get-MenuFlag -Map $state.Checked -ItemOrName $state.Items[0] } | Should Not Throw
         }
     }
+
+    It "DisableIfSystemFiles のファイルがすべてシステム ディレクトリにあれば External にする" {
+        $global:DevbinTestSystemDir = New-TestDirectory
+        try {
+            Set-Content -LiteralPath (Join-Path $global:DevbinTestSystemDir "a.dll") -Value "a" -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path $global:DevbinTestSystemDir "b.dll") -Value "b" -Encoding ASCII
+            InModuleScope Devbin {
+                . (Join-Path $env:DEVBIN_TESTS_DIR "TestHelpers.ps1")
+                Mock Get-DevbinSystemDirectory { return $global:DevbinTestSystemDir }
+                $packages = @(
+                    (New-TestPackage -ShortName "present" -Extra @{ DisableIfSystemFiles = @("a.dll", "b.dll") }),
+                    (New-TestPackage -ShortName "partial" -Extra @{ DisableIfSystemFiles = @("a.dll", "missing.dll") }),
+                    (New-TestPackage -ShortName "plain")
+                )
+                $state = Initialize-MenuState `
+                    -Packages $packages `
+                    -Manifest @{ version = 1; components = @{} } `
+                    -InstallDir "C:\nonexistent-devbin-test" `
+                    -ScriptDir "C:\nonexistent-devbin-test"
+
+                $state.Disabled["present"] | Should Be $true
+                $state.DisableReasons["present"] | Should Be "External"
+                $state.ExternalPaths["present"] | Should Be (Join-Path $global:DevbinTestSystemDir "a.dll")
+                $state.Disabled["partial"] | Should Be $false
+                $state.DisableReasons["partial"] | Should Be ""
+                $state.Disabled["plain"] | Should Be $false
+            }
+        } finally {
+            Remove-TestDirectory -Path $global:DevbinTestSystemDir
+            Remove-Variable -Name DevbinTestSystemDir -Scope Global -ErrorAction SilentlyContinue
+        }
+    }
+
+    It "公式の導入先に実体があり devbin-win の登録が無ければ External、登録があれば自身のものとして扱う" {
+        $global:DevbinTestHomeDir = New-TestDirectory
+        try {
+            New-Item -ItemType File -Path (Join-Path $global:DevbinTestHomeDir ".local\bin\app.exe") -Force | Out-Null
+            InModuleScope Devbin {
+                . (Join-Path $env:DEVBIN_TESTS_DIR "TestHelpers.ps1")
+                Mock Get-DevbinHomeDirectory { return $global:DevbinTestHomeDir }
+                $pkg = New-TestPackage -ShortName "app" -PathDirs @(".local\bin") -DetectFiles @(".local\bin\app.exe") -Extra @{ InstallRoot = "Home"; DisableIfCommand = "devbin-test-nonexistent-command" }
+
+                $state = Initialize-MenuState -Packages @($pkg) -Manifest @{ version = 1; components = @{} } `
+                    -InstallDir "C:\nonexistent-devbin-test" -ScriptDir "C:\nonexistent-devbin-test"
+                $state.Statuses["app"] | Should Be "NotInstalled"
+                $state.DisableReasons["app"] | Should Be "External"
+                $state.ExternalPaths["app"] | Should Be (Join-Path $global:DevbinTestHomeDir ".local\bin\app.exe")
+                $state.Checked["app"] | Should Be $false
+
+                $manifest = @{ version = 1; components = @{ app = @{ version = "1.0"; files = @(); pathDirs = @(".local\bin") } } }
+                $state = Initialize-MenuState -Packages @($pkg) -Manifest $manifest `
+                    -InstallDir "C:\nonexistent-devbin-test" -ScriptDir "C:\nonexistent-devbin-test"
+                $state.Statuses["app"] | Should Be "Installed"
+                $state.DisableReasons["app"] | Should Be ""
+            }
+        } finally {
+            Remove-TestDirectory -Path $global:DevbinTestHomeDir
+            Remove-Variable -Name DevbinTestHomeDir -Scope Global -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 Describe "Initialize-ConsoleInputType" {
