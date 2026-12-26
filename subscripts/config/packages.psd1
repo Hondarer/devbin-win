@@ -358,21 +358,112 @@
             DefaultChecked = $true
         },
 
-        # mingw-w64-x86_64-gcc-libs - サブディレクトリ抽出 (MinGW パッケージ、make の依存コンポーネント)
+        # MSYS2 の gcc-libs は 16.2.0-4 以降で DLL ごとのパッケージに分かれ、gcc-libs 自体は DLL を含まないため、個別に定義します。
+        # mingw-w64-x86_64-libwinpthread - サブディレクトリ抽出 (MinGW パッケージ、スレッド処理の DLL。GCC ランタイム DLL が使用)
         @{
-            Name = "mingw-w64-x86_64-gcc-libs"
-            ShortName = "mingw64-gcc-libs"
+            Name = "mingw-w64-x86_64-libwinpthread"
+            ShortName = "mingw64-libwinpthread"
             MenuGroup = "C/C++・ビルド"
-            Version = "16.2.0-3"
-            ArchivePattern = "^mingw-w64-x86_64-gcc-libs-.*\.pkg\.tar\.zst$"
+            Version = "14.0.0.r777.g38da246f8-2"
+            ArchivePattern = "^mingw-w64-x86_64-libwinpthread-.*\.pkg\.tar\.zst$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "\.dll$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-gcc-libs-16.2.0-3-any.pkg.tar.zst"
+            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
+            DetectFiles = @("libwinpthread-1.dll")
+            Hidden = $true
+        },
+
+        # mingw-w64-x86_64-libgcc - サブディレクトリ抽出 (MinGW パッケージ、GCC ランタイム DLL)
+        @{
+            Name = "mingw-w64-x86_64-libgcc"
+            ShortName = "mingw64-libgcc"
+            MenuGroup = "C/C++・ビルド"
+            Version = "16.2.0-7"
+            ArchivePattern = "^mingw-w64-x86_64-libgcc-.*\.pkg\.tar\.zst$"
+            ExtractStrategy = "Subdirectory"
+            ExtractPath = "bin"
+            FilePattern = "\.dll$"
+            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst"
+            DependsOn = @("mingw64-libwinpthread")
+            PathDirs = @()
+            EnvVars = @{}
             DetectFiles = @("libgcc_s_seh-1.dll")
+            Hidden = $true
+        },
+
+        # mingw-w64-x86_64-libstdc++ - サブディレクトリ抽出 (MinGW パッケージ、GCC ランタイム DLL)
+        @{
+            Name = "mingw-w64-x86_64-libstdc++"
+            ShortName = "mingw64-libstdcxx"
+            MenuGroup = "C/C++・ビルド"
+            Version = "16.2.0-7"
+            ArchivePattern = "^mingw-w64-x86_64-libstdc\+\+-.*\.pkg\.tar\.zst$"
+            ExtractStrategy = "Subdirectory"
+            ExtractPath = "bin"
+            FilePattern = "\.dll$"
+            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst"
+            DependsOn = @("mingw64-libgcc", "mingw64-libwinpthread")
+            PathDirs = @()
+            EnvVars = @{}
+            DetectFiles = @("libstdc++-6.dll")
+            Hidden = $true
+        },
+
+        # mingw-w64-x86_64-libgomp - サブディレクトリ抽出 (MinGW パッケージ、GCC ランタイム DLL)
+        @{
+            Name = "mingw-w64-x86_64-libgomp"
+            ShortName = "mingw64-libgomp"
+            MenuGroup = "C/C++・ビルド"
+            Version = "16.2.0-7"
+            ArchivePattern = "^mingw-w64-x86_64-libgomp-.*\.pkg\.tar\.zst$"
+            ExtractStrategy = "Subdirectory"
+            ExtractPath = "bin"
+            FilePattern = "\.dll$"
+            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst"
+            DependsOn = @("mingw64-libwinpthread")
+            PathDirs = @()
+            EnvVars = @{}
+            DetectFiles = @("libgomp-1.dll")
+            Hidden = $true
+        },
+
+        # mingw-w64-x86_64-libatomic - サブディレクトリ抽出 (MinGW パッケージ、GCC ランタイム DLL)
+        @{
+            Name = "mingw-w64-x86_64-libatomic"
+            ShortName = "mingw64-libatomic"
+            MenuGroup = "C/C++・ビルド"
+            Version = "16.2.0-7"
+            ArchivePattern = "^mingw-w64-x86_64-libatomic-.*\.pkg\.tar\.zst$"
+            ExtractStrategy = "Subdirectory"
+            ExtractPath = "bin"
+            FilePattern = "\.dll$"
+            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libatomic-16.2.0-7-any.pkg.tar.zst"
+            DependsOn = @("mingw64-libwinpthread")
+            PathDirs = @()
+            EnvVars = @{}
+            DetectFiles = @("libatomic-1.dll")
+            Hidden = $true
+        },
+
+        # mingw-w64-x86_64-libquadmath - サブディレクトリ抽出 (MinGW パッケージ、GCC ランタイム DLL)
+        @{
+            Name = "mingw-w64-x86_64-libquadmath"
+            ShortName = "mingw64-libquadmath"
+            MenuGroup = "C/C++・ビルド"
+            Version = "16.2.0-7"
+            ArchivePattern = "^mingw-w64-x86_64-libquadmath-.*\.pkg\.tar\.zst$"
+            ExtractStrategy = "Subdirectory"
+            ExtractPath = "bin"
+            FilePattern = "\.dll$"
+            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libquadmath-16.2.0-7-any.pkg.tar.zst"
+            DependsOn = @("mingw64-libgcc")
+            PathDirs = @()
+            EnvVars = @{}
+            DetectFiles = @("libquadmath-0.dll")
             Hidden = $true
         },
 
@@ -424,7 +515,7 @@
             FilePattern = "^mingw32-make\.exe$"
             RenameFiles = @{ "mingw32-make.exe" = "make.exe" }
             DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
-            DependsOn = @("mingw64-gcc-libs", "mingw64-libiconv", "mingw64-gettext-runtime")
+            DependsOn = @("mingw64-libwinpthread", "mingw64-libgcc", "mingw64-libstdcxx", "mingw64-libgomp", "mingw64-libatomic", "mingw64-libquadmath", "mingw64-libiconv", "mingw64-gettext-runtime")
             PathDirs = @()
             EnvVars = @{}
             DetectFiles = @("make.exe")

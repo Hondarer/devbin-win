@@ -90,7 +90,7 @@ packages.psd1 は PowerShell データファイル (.psd1) 形式で記述され
 ```powershell
 DependsOn = @("jdk")                  # JDK が必要
 DependsOn = @("innoextract")          # innoextract が必要
-DependsOn = @("mingw64-gcc-libs", "mingw64-libiconv", "mingw64-gettext-runtime")
+DependsOn = @("mingw64-libwinpthread", "mingw64-libgcc", "mingw64-libstdcxx", "mingw64-libgomp", "mingw64-libatomic", "mingw64-libquadmath", "mingw64-libiconv", "mingw64-gettext-runtime")
 ```
 
 依存先がメニューで `External` (`DisableIfCommand`、`DisableIfFont`、`DisableIfSystemFiles` で devbin-win 外部に導入済みと判定) の場合は、依存を満たしているものとして扱い、依存先を選択していなくても依存元を導入できます。依存先は新たに導入しません。
@@ -153,7 +153,7 @@ DetectFiles = @("plantuml.jar", "plantuml.cmd")
 ### Hidden
 
 `$true` に設定すると CLI メニューに表示されず、他のコンポーネントの依存関係として自動的にインストールおよびアンインストールされます。
-GNU Make が依存する MinGW ランタイム DLL パッケージ (`mingw64-gcc-libs` など) に使用します。
+GNU Make が依存する MinGW ランタイム DLL パッケージ (`mingw64-libgcc` など) に使用します。
 
 ```powershell
 Hidden = $true   # メニュー非表示・自動管理
@@ -902,16 +902,17 @@ packages.psd1 の `Packages` 配列に新しいパッケージ定義を追加す
 }
 ```
 
-例: GNU Make は MinGW ランタイム DLL に依存するため、gcc-libs、libiconv、gettext-runtime を先に定義します。iconv は libiconv と同じアーカイブから `iconv.exe` のみを抽出するため、libiconv の後に定義します。
+例: GNU Make は MinGW ランタイム DLL に依存するため、libwinpthread、libgcc などの GCC ランタイム、libiconv、gettext-runtime を先に定義します (例では GCC ランタイムの一部を省略)。iconv は libiconv と同じアーカイブから `iconv.exe` のみを抽出するため、libiconv の後に定義します。
 
 ```powershell
 @{
     Packages = @(
-        @{ Name = "mingw-w64-x86_64-gcc-libs"; ShortName = "mingw64-gcc-libs"; DependsOn = @(); Hidden = $true; ... },
+        @{ Name = "mingw-w64-x86_64-libwinpthread"; ShortName = "mingw64-libwinpthread"; DependsOn = @(); Hidden = $true; ... },
+        @{ Name = "mingw-w64-x86_64-libgcc"; ShortName = "mingw64-libgcc"; DependsOn = @("mingw64-libwinpthread"); Hidden = $true; ... },
         @{ Name = "mingw-w64-x86_64-libiconv"; ShortName = "mingw64-libiconv"; DependsOn = @(); Hidden = $true; ... },
         @{ Name = "mingw-w64-x86_64-gettext-runtime"; ShortName = "mingw64-gettext-runtime"; DependsOn = @(); Hidden = $true; ... },
         @{ Name = "iconv"; ShortName = "iconv"; DependsOn = @("mingw64-libiconv"); ... },
-        @{ Name = "GNU Make"; ShortName = "make"; DependsOn = @("mingw64-gcc-libs", "mingw64-libiconv", "mingw64-gettext-runtime"); ... }
+        @{ Name = "GNU Make"; ShortName = "make"; DependsOn = @("mingw64-libwinpthread", "mingw64-libgcc", "mingw64-libiconv", "mingw64-gettext-runtime"); ... }
     )
 }
 ```

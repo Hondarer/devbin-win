@@ -226,7 +226,7 @@ tar.xz アーカイブと PostSetupScript を使用した例:
 
 #### 適用パッケージ
 
-nkf, CMake, GNU Make, NASM, doxybook2, innoextract, iconv, mingw-w64-x86_64-gcc-libs, mingw-w64-x86_64-libiconv, mingw-w64-x86_64-gettext-runtime, clang-format, ripgrep, GitHub CLI, GitLab CLI, GitHub Copilot CLI, Antigravity CLI
+nkf, CMake, GNU Make, NASM, doxybook2, innoextract, iconv, mingw-w64-x86_64-libwinpthread, mingw-w64-x86_64-libgcc, mingw-w64-x86_64-libstdc++, mingw-w64-x86_64-libgomp, mingw-w64-x86_64-libatomic, mingw-w64-x86_64-libquadmath, mingw-w64-x86_64-libiconv, mingw-w64-x86_64-gettext-runtime, clang-format, ripgrep, GitHub CLI, GitLab CLI, GitHub Copilot CLI, Antigravity CLI
 
 ### SubdirectoryToTarget 戦略
 

@@ -86,7 +86,7 @@ devbin-win が導入するコンポーネントの設定・キャッシュ・状
 | `vsbt`, `vswhere` | MSVC/SDK は製品内、vswhere の情報は ProgramData の Microsoft 配下。製品のアンインストール処理で登録を解除する |
 | `udev-gothic-hsrf-jpdoc-em` | フォント実体は製品内、登録は HKCU。製品のアンインストール処理で登録を解除する |
 | `doxygen`, `doxybook2`, `graphviz`, `ffmpeg` | 対象なし。プロジェクトの入力設定と出力は対象外 |
-| `mingw64-gcc-libs`, `mingw64-libiconv`, `mingw64-gettext-runtime` | 対象なし。DLL を配置するだけ |
+| `mingw64-libwinpthread`, `mingw64-libgcc`, `mingw64-libstdcxx`, `mingw64-libgomp`, `mingw64-libatomic`, `mingw64-libquadmath`, `mingw64-libiconv`, `mingw64-gettext-runtime` | 対象なし。DLL を配置するだけ |
 | `iconv`, `make`, `cmake`, `nasm`, `strawberry-perl`, `winflexbison`, `clang-format` | 対象なし。CMake のユーザー パッケージ登録など OS 側の機能は集約しない |
 | `libclang` | 対象なし。共有 Python の site-packages に配置する。解析対象のソースは対象外 |
 | `cloc`, `nkf`, `innoextract`, `opencppcoverage`, `reportgenerator`, `editorconfig-checker` | 対象なし。引数とプロジェクト設定で動作する |

@@ -233,6 +233,30 @@ Describe "packages.psd1" {
         ((Get-PackageDownloadFileName -Package $ec) -match $ec.ArchivePattern) | Should Be $true
     }
 
+    It "GCC ランタイム DLL は分割後のパッケージから取得し、make の導入で依存先がすべて揃う" {
+        ($shortNames -contains "mingw64-gcc-libs") | Should Be $false
+        $expected = [ordered]@{
+            "mingw64-libwinpthread" = "libwinpthread-1.dll"
+            "mingw64-libgcc"        = "libgcc_s_seh-1.dll"
+            "mingw64-libstdcxx"     = "libstdc++-6.dll"
+            "mingw64-libgomp"       = "libgomp-1.dll"
+            "mingw64-libatomic"     = "libatomic-1.dll"
+            "mingw64-libquadmath"   = "libquadmath-0.dll"
+        }
+        $order = @((Resolve-DependencyOrder -ShortNames @("make") -Packages $packages).Order)
+        foreach ($shortName in $expected.Keys) {
+            $package = $packages | Where-Object { $_.ShortName -eq $shortName }
+            $package.Hidden | Should Be $true
+            ($package.DetectFiles -join ",") | Should Be $expected[$shortName]
+            $fileName = Get-PackageDownloadFileName -Package $package
+            $matched = @($packages | Where-Object { $fileName -match $_.ArchivePattern } | ForEach-Object { $_.ShortName })
+            ($matched -join ",") | Should Be $shortName
+            ($order -contains $shortName) | Should Be $true
+        }
+        $versions = @($packages | Where-Object { @("mingw64-libgcc", "mingw64-libstdcxx", "mingw64-libgomp", "mingw64-libatomic", "mingw64-libquadmath") -contains $_.ShortName } | ForEach-Object { $_.Version } | Select-Object -Unique)
+        $versions.Count | Should Be 1
+    }
+
     It "nasm は bin 直下へ 3.02 の実行ファイルを置く" {
         $nasm = $packages | Where-Object { $_.ShortName -eq "nasm" }
         $nasm.ExtractStrategy | Should Be "Subdirectory"

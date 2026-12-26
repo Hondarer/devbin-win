@@ -5,6 +5,12 @@ Windows 用開発バイナリの自動配置ツールです。
 開発環境のバイナリ配置・更新には `Manage-Bin.cmd`、環境変数の確認・編集には `Manage-Env.cmd` を利用できます。
 詳しくは [Development Tools Installation Guide](docs/Install-Bin.md) および [環境変数マネージャー](docs/Manage-Env.md) を参照してください。
 
+## 導入済みの環境の更新
+
+2026 年 12 月 26 日以降の版へ更新する時は、完全アンインストールをしてから導入し直してください。
+メニューの再インストールだけで更新すると、置き換えた部品 (`mingw64-gcc-libs`) と、メニューに表示しない依存部品 (`mingw64-libiconv` など) が古い版のまま残ります。
+手順は、[導入済みの環境の更新](docs/Install-Bin.md#導入済みの環境の更新) を参照してください。
+
 ## インストールされるパッケージ
 
 ### Node.js
@@ -225,8 +231,18 @@ from [MSYS2 Packages](https://packages.msys2.org/)
 make.exe と実行に必要な DLL を MSYS2 MinGW パッケージから取得します。
 mingw32-make.exe のファイル名を make.exe に変更して配置します。
 
-- [mingw-w64-x86_64-gcc-libs](https://packages.msys2.org/packages/mingw-w64-x86_64-gcc-libs) (GCC ランタイム DLL)
-    - [mingw-w64-x86_64-gcc-libs-16.2.0-3-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-gcc-libs-16.2.0-3-any.pkg.tar.zst)
+- [mingw-w64-x86_64-libwinpthread](https://packages.msys2.org/packages/mingw-w64-x86_64-libwinpthread) (スレッド処理の DLL)
+    - [mingw-w64-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst)
+- [mingw-w64-x86_64-libgcc](https://packages.msys2.org/packages/mingw-w64-x86_64-libgcc) (GCC ランタイム DLL)
+    - [mingw-w64-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst)
+- [mingw-w64-x86_64-libstdc++](https://packages.msys2.org/packages/mingw-w64-x86_64-libstdc++) (GCC ランタイム DLL)
+    - [mingw-w64-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst)
+- [mingw-w64-x86_64-libgomp](https://packages.msys2.org/packages/mingw-w64-x86_64-libgomp) (GCC ランタイム DLL)
+    - [mingw-w64-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst)
+- [mingw-w64-x86_64-libatomic](https://packages.msys2.org/packages/mingw-w64-x86_64-libatomic) (GCC ランタイム DLL)
+    - [mingw-w64-x86_64-libatomic-16.2.0-7-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libatomic-16.2.0-7-any.pkg.tar.zst)
+- [mingw-w64-x86_64-libquadmath](https://packages.msys2.org/packages/mingw-w64-x86_64-libquadmath) (GCC ランタイム DLL)
+    - [mingw-w64-x86_64-libquadmath-16.2.0-7-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libquadmath-16.2.0-7-any.pkg.tar.zst)
 - [mingw-w64-x86_64-libiconv](https://packages.msys2.org/packages/mingw-w64-x86_64-libiconv) (libiconv DLL)
     - [mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst)
 - [mingw-w64-x86_64-gettext-runtime](https://packages.msys2.org/packages/mingw-w64-x86_64-gettext-runtime) (gettext ランタイム DLL)
