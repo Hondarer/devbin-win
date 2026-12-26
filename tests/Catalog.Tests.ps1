@@ -221,6 +221,18 @@ Describe "packages.psd1" {
         $rg.DownloadUrl | Should Be "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-pc-windows-msvc.zip"
     }
 
+    It "editorconfig-checker は 4 系の配布名から、改名せずに bin 直下へ置く" {
+        $ec = $packages | Where-Object { $_.ShortName -eq "editorconfig-checker" }
+        $ec.ExtractStrategy | Should Be "Subdirectory"
+        $ec.Version | Should Be "4.1.0"
+        $ec.ContainsKey("RenameFiles") | Should Be $false
+        ("editorconfig-checker.exe" -match $ec.FilePattern) | Should Be $true
+        ("LICENSE" -match $ec.FilePattern) | Should Be $false
+        ($ec.DetectFiles -join ",") | Should Be "editorconfig-checker.exe"
+        (Get-PackageDownloadFileName -Package $ec) | Should Be "editorconfig-checker-windows-amd64-4.1.0.zip"
+        ((Get-PackageDownloadFileName -Package $ec) -match $ec.ArchivePattern) | Should Be $true
+    }
+
     It "nasm は bin 直下へ 3.02 の実行ファイルを置く" {
         $nasm = $packages | Where-Object { $_.ShortName -eq "nasm" }
         $nasm.ExtractStrategy | Should Be "Subdirectory"

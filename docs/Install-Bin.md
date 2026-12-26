@@ -259,7 +259,7 @@ editorconfig-checker は `.editorconfig` の定義に対してファイルのフ
 
 - **用途**: `.editorconfig` ルールへの準拠チェック (インデント、改行コード、末尾空白など)
 - **配置ファイル**: `bin\editorconfig-checker.exe`
-- **バージョン**: 3.7.0
+- **バージョン**: 4.1.0
 - **プロジェクト**: [editorconfig-checker/editorconfig-checker](https://github.com/editorconfig-checker/editorconfig-checker)
 
 ### gh について

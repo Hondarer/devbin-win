@@ -90,7 +90,7 @@ devbin-win 固有スクリプトと配布スクリプト群はリポジトリの
 | `winflexbison` 2.5.26 | Flex は BSD、Bison とビルドスクリプトは GPL-3.0+、文書は FDL 1.3+ | 条件付きで可 | ZIP内の `COPYING`、`COPYING.flex`、`COPYING.bison`、`COPYING.DOC` を保持する。公開場所から [v2.5.26](https://github.com/lexxmark/winflexbison/tree/v2.5.26) の対応ソースへ同等にアクセスできる状態を配布者が維持する。[公式リポジトリ](https://github.com/lexxmark/winflexbison) / [リリース](https://github.com/lexxmark/winflexbison/releases/tag/v2.5.26) |
 | `clang-format` 23.1.7 | Apache-2.0 WITH LLVM-exceptionほか | 条件付きで可 | tar.xz内にLLVMライセンスがあるが深いパスにある。配布ルートのNOTICEから明示し、著作権・第三者表示を保持する。[LLVM licensing](https://llvm.org/docs/DeveloperPolicy.html#copyright-license-and-patents) |
 | `libclang` 18.1.1 | Apache-2.0 WITH LLVM-exception | 条件付きで可 | PyPI の未改変 wheel `libclang-18.1.1-py2.py3-none-win_amd64.whl` を保持する。公開前に wheel 内の LICENSE 本文を確認する。上流の許諾は [LICENSE.TXT](https://github.com/sighingnow/libclang/blob/llvm-18.1.1/LICENSE.TXT)。[PyPI](https://pypi.org/project/libclang/18.1.1/) |
-| `nuget` 7.9.0 | Apache-2.0 | 条件付きで可 | 単体exeにはライセンス文書がない。Apache-2.0本文、著作権、該当NOTICEを追加する。[NuGet.Client](https://github.com/NuGet/NuGet.Client/tree/release-7.9.x) |
+| `nuget` 8.0.1 | Apache-2.0 | 条件付きで可 | 単体exeにはライセンス文書がない。Apache-2.0本文、著作権、該当NOTICEを追加する。[NuGet.Client](https://github.com/NuGet/NuGet.Client/tree/8.0.1.1) |
 | `cloc` 2.12 | GPL-2.0 | 条件付きで可 | 単体exeにはライセンス・対応ソースを伴わない。GPL本文とv2.12の対応ソースを同等提供する。[cloc v2.12](https://github.com/AlDanial/cloc/tree/v2.12) |
 | `rg` 16.0.0 | Unlicense または MIT。静的リンクした PCRE2 は BSD-3-Clause。Rust 依存物は個別ライセンス | 条件付きで可 | ZIP 内の `COPYING`、`UNLICENSE`、`LICENSE-MIT` を未改変のまま保持する。公開時はタグ 16.0.0 の `Cargo.lock` から PCRE2 と Rust 依存物の第三者通知を生成して追加する。[ripgrep 16.0.0](https://github.com/BurntSushi/ripgrep/tree/16.0.0) / [ZIP](https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-pc-windows-msvc.zip) |
 | `vswhere` 3.1.7 | MIT | 条件付きで可 | 単体exeにはMIT表示がない。著作権・許諾表示を配布物へ追加する。[vswhere](https://github.com/microsoft/vswhere/tree/3.1.7) |
@@ -100,7 +100,7 @@ devbin-win 固有スクリプトと配布スクリプト群はリポジトリの
 | `reportgenerator` 5.6.3 | Apache-2.0 | 条件付きで可 | ZIP内にApache-2.0本文はある。収録DLLの第三者通知を正確なソース/依存関係から生成し、必要なNOTICEがないことを確認する。[ReportGenerator](https://github.com/danielpalme/ReportGenerator/tree/v5.6.3) |
 | `vsbt` 14.44 / SDK 26100 | Visual Studio 2022 Diagnostic Build Tools、Windows SDK等のMicrosoft条項 | **要確認（公開版には含めない）** | 製品全体の公開ミラー許諾は確認できず、再配布可能コードとして列挙された一部ランタイムと開発ツール本体を混同できない。65ファイル全体を除外し、各利用者がライセンスを受諾してMicrosoftから取得する方式にする。[Visual Studio License Directory](https://visualstudio.microsoft.com/license-terms/) |
 | `udev-gothic-hsrf-jpdoc-em` 2.2.0.2 | SIL Open Font License 1.1 | 再配布可 | ZIP内に著作権表示とOFL全文がある。フォント単体を販売せず、改変版にReserved Font Nameを使わず、OFLを保持する。[OFL](https://openfontlicense.org/) |
-| `editorconfig-checker` 3.7.0 | MIT | 条件付きで可 | ZIP内に本体LICENSEはある。Goバイナリへ静的リンクされた依存物のライセンス通知を対象タグから生成・追加する。[公式リポジトリ](https://github.com/editorconfig-checker/editorconfig-checker/tree/v3.7.0) |
+| `editorconfig-checker` 4.1.0 | MIT | 条件付きで可 | ZIP内に本体LICENSEはある。Goバイナリへ静的リンクされた依存物のライセンス通知を対象タグから生成・追加する。[公式リポジトリ](https://github.com/editorconfig-checker/editorconfig-checker/tree/v4.1.0) |
 | `gh` 2.108.0 | MITおよびGo依存物の個別ライセンス | 条件付きで可 | ZIP内は本体LICENSEのみ。対象タグの依存物から第三者通知を生成し、必要なMIT/BSD/Apache表示を追加する。[GitHub CLI](https://github.com/cli/cli/tree/v2.108.0) |
 | `glab` 1.140.0 | MITおよびGo依存物の個別ライセンス | 条件付きで可 | ZIP内は本体LICENSEのみ。対象タグの依存物から第三者通知を生成する。[GitLab CLI](https://gitlab.com/gitlab-org/cli/-/tree/v1.140.0) |
 | `yamllint` 1.38.0 | GPL-3.0-or-later | 再配布可 | wheelはpure Pythonのソース形式で、ライセンス本文も収録する。未改変wheelを保持する。[PyPI](https://pypi.org/project/yamllint/1.38.0/) |

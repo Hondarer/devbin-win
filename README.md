@@ -26,8 +26,8 @@ from [marp-team/marp-cli](https://github.com/marp-team/marp-cli)
 
 from [mermaid-js/mermaid-cli](https://github.com/mermaid-js/mermaid-cli)
 
-- [v11.17.0](https://www.npmjs.com/package/@mermaid-js/mermaid-cli/v/11.17.0)
-    - `@mermaid-js/mermaid-cli@11.17.0` (`mmdc`) を配置します。
+- [v12.2.0](https://www.npmjs.com/package/@mermaid-js/mermaid-cli/v/12.2.0)
+    - `@mermaid-js/mermaid-cli@12.2.0` (`mmdc`) を配置します。
       依存関係ツリーは `packages/npm-packages/mermaid-cli/` に保存し、既存の Microsoft Edge を使用します。
 
 ### Widdershins
@@ -52,7 +52,7 @@ npm グローバル配置パッケージです。
 
 from [textlint/textlint](https://github.com/textlint/textlint)
 
-- [v15.8.0](https://www.npmjs.com/package/textlint/v/15.8.0)
+- [v16.1.4](https://www.npmjs.com/package/textlint/v/16.1.4)
     - `textlint-rule-preset-ja-technical-writing`、`textlint-rule-preset-ja-spacing` を依存パッケージとして同梱します。
 
 ### MkDocs / MkDocs Material / Markdown Callouts / MkDocs Awesome Nav
@@ -308,7 +308,7 @@ wheel は `Get-Packages.ps1` で `packages/pip-packages/` に準備します。
 from [NuGet](https://www.nuget.org/)
 
 - [Available NuGet Distribution Versions](https://www.nuget.org/downloads)
-    - [nuget.exe v7.9.0](https://dist.nuget.org/win-x86-commandline/v7.9.0/nuget.exe)
+    - [nuget.exe v8.0.1](https://dist.nuget.org/win-x86-commandline/v8.0.1/nuget.exe)
 
 ### ripgrep
 
@@ -375,8 +375,8 @@ from [Hondarer/udev-gothic-rf](https://github.com/Hondarer/udev-gothic-rf)
 
 from [editorconfig-checker/editorconfig-checker](https://github.com/editorconfig-checker/editorconfig-checker)
 
-- [/releases/tag/v3.7.0](https://github.com/editorconfig-checker/editorconfig-checker/releases/tag/v3.7.0)
-    - [ec-windows-amd64.zip](https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v3.7.0/ec-windows-amd64.zip)
+- [/releases/tag/v4.1.0](https://github.com/editorconfig-checker/editorconfig-checker/releases/tag/v4.1.0)
+    - [editorconfig-checker-windows-amd64.zip](https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v4.1.0/editorconfig-checker-windows-amd64.zip)
 
 ### GitHub CLI
 

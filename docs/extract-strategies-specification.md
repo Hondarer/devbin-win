@@ -476,7 +476,7 @@ PlantUML
     ArchivePattern = "nuget\.exe$"
     ExtractStrategy = "SingleExecutable"
     TargetName = "nuget.exe"
-    DownloadUrl = "https://dist.nuget.org/win-x86-commandline/v7.9.0/nuget.exe"
+    DownloadUrl = "https://dist.nuget.org/win-x86-commandline/v8.0.1/nuget.exe"
 }
 ```
 

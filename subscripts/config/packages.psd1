@@ -289,11 +289,11 @@
             Name = "NuGet"
             ShortName = "nuget"
             MenuGroup = "パッケージ管理"
-            Version = "7.9.0"
+            Version = "8.0.1"
             ArchivePattern = "nuget-.*\.exe$"
             ExtractStrategy = "SingleExecutable"
             TargetName = "nuget.exe"
-            DownloadUrl = "https://dist.nuget.org/win-x86-commandline/v7.9.0/nuget.exe"
+            DownloadUrl = "https://dist.nuget.org/win-x86-commandline/v8.0.1/nuget.exe"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -534,13 +534,12 @@
             Name = "editorconfig-checker"
             ShortName = "editorconfig-checker"
             MenuGroup = "品質・計測"
-            Version = "3.7.0"
-            ArchivePattern = "^ec-windows-amd64-.*\.zip$"
+            Version = "4.1.0"
+            ArchivePattern = "^editorconfig-checker-windows-amd64-.*\.zip$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = ""
-            FilePattern = "^ec-windows-amd64\.exe$"
-            RenameFiles = @{ "ec-windows-amd64.exe" = "editorconfig-checker.exe" }
-            DownloadUrl = "https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v3.7.0/ec-windows-amd64.zip"
+            FilePattern = "^editorconfig-checker\.exe$"
+            DownloadUrl = "https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v4.1.0/editorconfig-checker-windows-amd64.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -570,11 +569,11 @@
             Name = "textlint"
             ShortName = "textlint"
             MenuGroup = "品質・計測"
-            Version = "15.8.0"
+            Version = "16.1.4"
             ArchivePattern = "^textlint-\d+\.\d+\.\d+\.tgz$"
             ExtractStrategy = "NpmInstall"
             NpmPackage = "textlint"
-            NpmDependencies = @("textlint-rule-preset-ja-technical-writing@^12.0.2", "textlint-rule-preset-ja-spacing@^3.0.3")
+            NpmDependencies = @("textlint-rule-preset-ja-technical-writing@^12.1.0", "textlint-rule-preset-ja-spacing@^3.1.0")
             DependsOn = @("nodejs")
             PathDirs = @()
             EnvVars = @{}
@@ -856,7 +855,7 @@
             Name = "Mermaid CLI"
             ShortName = "mermaid-cli"
             MenuGroup = "スライド・図版・メディア"
-            Version = "11.17.0"
+            Version = "12.2.0"
             ArchivePattern = "^mermaid-js-mermaid-cli-\d+\.\d+\.\d+\.tgz$"
             ExtractStrategy = "NpmInstall"
             NpmPackage = "@mermaid-js/mermaid-cli"
