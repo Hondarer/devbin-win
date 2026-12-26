@@ -861,6 +861,15 @@ packages.psd1 の `Packages` 配列に新しいパッケージ定義を追加す
 
 詳細は [extract-strategies-specification.md](./extract-strategies-specification.md) を参照してください。
 
+## 組で更新するパッケージ
+
+次のパッケージは、片方だけを更新すると動作しない、または警告が出ることがあります。版を変える時は、組み合わせを確かめて同時に更新してください。
+
+- Pandoc と pandoc-crossref: pandoc-crossref は、特定の版の Pandoc に合わせてビルドされています。[pandoc-crossref のリリース](https://github.com/lierdakil/pandoc-crossref/releases)に記載された `built with Pandoc` の版と、Pandoc の版を一致させます。例: pandoc-crossref 0.3.27 は Pandoc 3.15 でビルドされています。
+- Puppeteer と Mermaid CLI: Mermaid CLI は、対応する Puppeteer の範囲を `peerDependencies` で指定しています。`npm view @mermaid-js/mermaid-cli@<版> peerDependencies` で確かめます。例: Mermaid CLI 12.2.0 は Puppeteer `^25.0.0` に対応します。
+
+コンテナーのように Chrome を同梱する環境では、Puppeteer が対応する Chrome の版も合わせます。devbin-win は導入済みの Microsoft Edge を使用するため、Chrome の版は管理しません。
+
 ## パッケージ定義の順序
 
 `packages.psd1` 内におけるパッケージ定義の順序は、コンポーネント マネージャーの表示順と PATH の並び順を決定します。

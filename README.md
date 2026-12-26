@@ -466,6 +466,10 @@ from [gitlab-org/cli](https://gitlab.com/gitlab-org/cli)
 
 MSVC は Visual Studio 2022 の toolset 14.44 を維持します。Windows SDK は系列 26100 のまま、Get-Packages 時のマニフェスト再取得で最新のサービス ビルドを取り込みます。
 
+toolset 14.44 を使い続けるのは、公表されているサポート期限が、新しい 14.52 より長いためです (2026 年 12 月時点)。
+14.44 は [Visual Studio 2022 の期限](https://learn.microsoft.com/en-us/lifecycle/products/visual-studio-2022)に従い、2032 年 1 月までサポートされます。2027 年 1 月からは延長サポートに移ります。
+14.52 は Visual Studio 2026 の toolset で、公表されている期限は [LTSC 18.11 の 2028 年 11 月](https://learn.microsoft.com/en-us/visualstudio/releases/2026/servicing-vs)です。
+
 Visual Studio Build Tools は既定値では選択されていないため、コンポーネント マネージャーで選択して導入してください。
 
 ## TODO
