@@ -169,8 +169,8 @@ from [.NET のダウンロード](https://dotnet.microsoft.com/ja-jp/download/do
 
 from [All releases - The Go Programming Language](https://go.dev/dl/)
 
-- [go1.27.4](https://go.dev/doc/devel/release#go1.27.0)
-    - [go1.27.4.windows-amd64.zip](https://go.dev/dl/go1.27.4.windows-amd64.zip)
+- [go1.27.5](https://go.dev/doc/devel/release#go1.27.0)
+    - [go1.27.5.windows-amd64.zip](https://go.dev/dl/go1.27.5.windows-amd64.zip)
 
 ZIP アーカイブを `bin\go` に展開して `go` コマンドと `gofmt` コマンドを提供します。
 ユーザー環境変数 `GOTOOLCHAIN=local` を設定するため、`go.mod` が新しい版を要求しても、ツールチェーンを自動でダウンロードしません。

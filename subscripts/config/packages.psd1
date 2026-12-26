@@ -204,12 +204,12 @@
             Name = "Go"
             ShortName = "go"
             MenuGroup = "基盤・ランタイム"
-            Version = "1.27.4"
+            Version = "1.27.5"
             ArchivePattern = "^go\d+(?:\.\d+)+\.windows-amd64\.zip$"
             ExtractStrategy = "SubdirectoryToTarget"
             ExtractPath = ""
             TargetDirectory = "go"
-            DownloadUrl = "https://go.dev/dl/go1.27.4.windows-amd64.zip"
+            DownloadUrl = "https://go.dev/dl/go1.27.5.windows-amd64.zip"
             DependsOn = @()
             PathDirs = @("go\bin")
             # go.mod が導入済みの版より新しい版を要求しても、ツールチェーンを自動でダウンロードせず、エラーで停止します。
