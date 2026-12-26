@@ -170,7 +170,7 @@ cloc はソースコードの空行・コメント行・コード行を数える
 
 - **用途**: リポジトリやディレクトリ単位のコード行数集計
 - **配置場所**: `bin\cloc.exe`
-- **バージョン**: 2.10
+- **バージョン**: 2.12
 - **プロジェクト**: [AlDanial/cloc](https://github.com/AlDanial/cloc)
 
 ### vswhere について
@@ -188,7 +188,7 @@ clang-format はソースコードを自動整形する LLVM ツールです。`
 
 - **用途**: C/C++/Java/JavaScript 等のコード整形、Git コミット前の自動整形 (`git-clang-format`)
 - **配置ファイル**: `bin\clang-format.exe`、`bin\git-clang-format`、`bin\git-clang-format.bat`
-- **バージョン**: 23.1.1
+- **バージョン**: 23.1.7
 - **プロジェクト**: [llvm/llvm-project](https://github.com/llvm/llvm-project)
 
 ### libclang について
@@ -239,7 +239,7 @@ CPAN モジュールを C からビルドするための gcc などのツール�
 - **用途**: Windows 向けの Perl を必要とするビルド スクリプトの実行
 - **配置場所**: `bin\strawberry-perl`
 - **コマンド**: `strawberry-perl` (`bin\strawberry-perl\perl\bin\strawberry-perl.exe`)
-- **バージョン**: 5.42.3.1
+- **バージョン**: 5.42.3.2
 - **プロジェクト**: [Strawberry Perl](https://strawberryperl.com/)
 
 ### WinFlexBison について
@@ -250,7 +250,7 @@ WinFlexBison は Flex と GNU Bison の Windows 移植版です。
 - **用途**: `flex` / `bison` による字句解析器と構文解析器の生成
 - **配置場所**: `bin\winflexbison`
 - **コマンド**: `win_flex.exe`、`win_bison.exe`。同じディレクトリへ `flex.exe` と `bison.exe` の別名コピーを配置します
-- **バージョン**: 2.5.25 (bison 3.8.2、flex 2.6.4)
+- **バージョン**: 2.5.26 (bison 3.8.2、flex 2.6.4)
 - **プロジェクト**: [lexxmark/winflexbison](https://github.com/lexxmark/winflexbison)
 
 ### editorconfig-checker について
@@ -268,7 +268,7 @@ gh は GitHub の Issue・Pull Request・リリース等をコマンドライン
 
 - **用途**: GitHub の Issue/PR/Release 操作、ワークフロー実行
 - **配置ファイル**: `bin\gh.exe`
-- **バージョン**: 2.102.1
+- **バージョン**: 2.108.0
 - **プロジェクト**: [cli/cli](https://github.com/cli/cli)
 
 ### Copilot CLI について
@@ -277,7 +277,7 @@ GitHub Copilot CLI は、ターミナルから GitHub Copilot を利用するた
 
 - **用途**: ターミナル上でのコード調査、編集、デバッグ、GitHub 操作
 - **配置ファイル**: `bin\copilot.exe`
-- **バージョン**: 1.0.114 (初回導入時。導入後は自己更新する)
+- **バージョン**: 1.0.129 (初回導入時。導入後は自己更新する)
 - **プロジェクト**: [github/copilot-cli](https://github.com/github/copilot-cli)
 - **前提条件**: PowerShell 6 以上、GitHub Copilot の有効な契約
 
@@ -296,7 +296,7 @@ agy は、ターミナルから Google Antigravity のエージェントを利�
 
 - **用途**: ターミナル上でのコード調査、編集、コマンド実行
 - **配置ファイル**: `bin\agy.exe`
-- **バージョン**: 1.5.12 (初回導入時。導入後は自己更新する)
+- **バージョン**: 1.6.4 (初回導入時。導入後は自己更新する)
 - **プロジェクト**: [google-antigravity/antigravity-cli](https://github.com/google-antigravity/antigravity-cli)
 - **前提条件**: Google アカウント、または Gemini API キー
 
@@ -317,7 +317,7 @@ claude は、ターミナルから Claude を利用するための Anthropic 公
 
 - **用途**: ターミナル上でのコード調査、編集、コマンド実行
 - **配置ファイル**: `%HOME%\.local\bin\claude.exe` (既定では `%ProgramData%\%USERNAME%\devbin-win\data\.local\bin\claude.exe`)
-- **バージョン**: 2.1.311 (stable チャネル。初回導入時。導入後は自己更新する)
+- **バージョン**: 2.1.353 (初回導入時。導入後は自己更新する)
 - **ドキュメント**: [Set up Claude Code](https://code.claude.com/docs/en/setup)
 - **前提条件**: Claude の契約 (Pro / Max / Team / Enterprise) または Claude Console のアカウント
 
@@ -351,7 +351,7 @@ glab は GitLab の Issue・Merge Request・CI/CD パイプライン等をコマ
 
 - **用途**: GitLab の Issue/MR/Pipeline 操作
 - **配置ファイル**: `bin\glab.exe`
-- **バージョン**: 1.118.0
+- **バージョン**: 1.140.0
 - **プロジェクト**: [gitlab-org/cli](https://gitlab.com/gitlab-org/cli)
 
 ## アンインストール
@@ -429,7 +429,7 @@ MinGW 用 Windows Terminal プロファイルはパスを含まないため、�
 
 ### PowerShell 7
 
-- PowerShell 7.6.6 x64 ZIP を `bin\pwsh` に展開し、`pwsh` コマンドを提供します
+- PowerShell 7.6.11 x64 ZIP を `bin\pwsh` に展開し、`pwsh` コマンドを提供します
 - ユーザー環境変数 `POWERSHELL_TELEMETRY_OPTOUT=1` を設定し、PowerShell のテレメトリを無効化します
 - Windows PowerShell 5.1 は置き換えず、並行して利用できます
 - システムに devbin-win 外の `pwsh.exe` が存在する場合、コンポーネント マネージャーでは `External` と表示して導入を無効化し、既存の PowerShell 7 を優先します
@@ -533,11 +533,11 @@ Space キーで選択状態を切り替えます。
 ```text
   #  コンポーネント          版                   状態          依存
  --- ---------------------- -------------------- ------------- ------------------
-  1  [X] Node.js            26.12.1              Installed     -
-  2  [R] Git                2.56.0.3 -> 2.56.0.4 Updateable    -
-  6  [X] Microsoft JDK      25.0.4.1             Installed     -
-  8  [ ] PlantUML           1.2026.8             Not Installed -> jdk
- 13  [X] GNU Make           4.4.1-5              Installed     (auto: gcc-libs, libiconv, gettext)
+  1  [X] Node.js            26.15.1              Installed     -
+  2  [R] Git                2.56.0.4 -> 2.56.1.2 Updateable    -
+  6  [X] Microsoft JDK      25.0.5.1             Installed     -
+  8  [ ] PlantUML           1.2026.10            Not Installed -> jdk
+ 13  [X] GNU Make           4.4.1-7              Installed     (auto: gcc-libs, libiconv, gettext)
 ```
 
 版の列は、未インストールの項目では導入される版、インストール済みの項目では導入されている版を示します。

@@ -5,12 +5,12 @@
             Name = "PowerShell 7"
             ShortName = "pwsh"
             MenuGroup = "基盤・ランタイム"
-            Version = "7.6.6"
+            Version = "7.6.11"
             ArchivePattern = "^PowerShell-\d+\.\d+\.\d+-win-x64\.zip$"
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "pwsh"
             PostSetupScript = "pwsh-setup.ps1"
-            DownloadUrl = "https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/PowerShell-7.6.6-win-x64.zip"
+            DownloadUrl = "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.zip"
             DependsOn = @()
             PathDirs = @("pwsh")
             EnvVars = @{ "POWERSHELL_TELEMETRY_OPTOUT" = "1" }
@@ -28,12 +28,12 @@
             Name = "Git"
             ShortName = "git"
             MenuGroup = "基盤・ランタイム"
-            Version = "2.56.0.4"
+            Version = "2.56.1.2"
             ArchivePattern = "PortableGit-.*-64-bit\.7z\.exe$"
             ExtractStrategy = "SelfExtractingArchive"
             TargetDirectory = "git"
             ExtractArgs = @("-y", "-o{TargetPath}")
-            DownloadUrl = "https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.4/PortableGit-2.56.0.4-64-bit.7z.exe"
+            DownloadUrl = "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe"
             PostExtract = @{
                 CopyFiles = @(
                     @{ Source = "subscripts\Add-MinGW-Path.cmd"; Destination = "Add-MinGW-Path.cmd" },
@@ -84,12 +84,12 @@
             Name = "VS Code"
             ShortName = "vscode"
             MenuGroup = "基盤・ランタイム"
-            Version = "1.143.1"
+            Version = "1.151.1"
             ArchivePattern = "VSCode-win32-x64-.*\.zip$"
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "vscode"
-            DownloadUrl = "https://update.code.visualstudio.com/1.143.1/win32-x64-archive/stable"
-            DownloadFileName = "VSCode-win32-x64-1.143.1.zip"
+            DownloadUrl = "https://update.code.visualstudio.com/1.151.1/win32-x64-archive/stable"
+            DownloadFileName = "VSCode-win32-x64-1.151.1.zip"
             PostSetupScript = "vscode-setup.ps1"
             DependsOn = @()
             PathDirs = @("vscode\bin")
@@ -114,10 +114,10 @@
             Name = "Node.js"
             ShortName = "nodejs"
             MenuGroup = "基盤・ランタイム"
-            Version = "26.12.1"
+            Version = "26.15.1"
             ArchivePattern = "node-v.*-win-x64\.zip$"
             ExtractStrategy = "Standard"
-            DownloadUrl = "https://nodejs.org/dist/v26.12.1/node-v26.12.1-win-x64.zip"
+            DownloadUrl = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -130,10 +130,10 @@
             Name = "pip source tarball"
             ShortName = "get-pip"
             MenuGroup = "基盤・ランタイム"
-            Version = "26.2.2"
+            Version = "26.3.1"
             ArchivePattern = "^pip-\d+\.\d+\.\d+\.tar\.gz$"
             ExtractStrategy = "CopyToPackages"
-            DownloadUrl = "https://files.pythonhosted.org/packages/fa/e8/0842d757e483e895e670f655084cfe8b8c72580c6769a76b30b2789a0608/pip-26.2.2.tar.gz"
+            DownloadUrl = "https://files.pythonhosted.org/packages/a0/8b/08f444d34df3d628402a0ab6ba23de930808fe69f56f4a6cd25aecbf7609/pip-26.3.1.tar.gz"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -146,12 +146,12 @@
             Name = "Python"
             ShortName = "python"
             MenuGroup = "基盤・ランタイム"
-            Version = "3.14.9"
+            Version = "3.14.11"
             ArchivePattern = "python-(\d+\.\d+)\.\d+-embed-amd64\.zip$"
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "python3"
             PostSetupScript = "python-setup.ps1"
-            DownloadUrl = "https://www.python.org/ftp/python/3.14.9/python-3.14.9-embed-amd64.zip"
+            DownloadUrl = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
             DependsOn = @("get-pip")
             PathDirs = @("python3", "python3\Scripts")
             EnvVars = @{}
@@ -165,12 +165,12 @@
             Name = "Microsoft JDK"
             ShortName = "jdk"
             MenuGroup = "基盤・ランタイム"
-            Version = "25.0.4.1"
+            Version = "25.0.5.1"
             ArchivePattern = "microsoft-jdk-.*-windows-x64\.zip$"
             ExtractStrategy = "VersionNormalized"
             VersionPattern = "^jdk-(\d+)"
             TargetDirectory = "jdk-{0}"
-            DownloadUrl = "https://aka.ms/download-jdk/microsoft-jdk-25.0.4.1-windows-x64.zip"
+            DownloadUrl = "https://aka.ms/download-jdk/microsoft-jdk-25.0.5.1-windows-x64.zip"
             DependsOn = @()
             PathDirs = @("jdk-25\bin")
             EnvVars = @{}
@@ -184,11 +184,11 @@
             Name = ".NET SDK"
             ShortName = "dotnet10sdk"
             MenuGroup = "基盤・ランタイム"
-            Version = "10.0.403"
+            Version = "10.0.405"
             ArchivePattern = "dotnet-sdk-.*-win-x64\.zip$"
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "dotnet10sdk"
-            DownloadUrl = "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.403/dotnet-sdk-10.0.403-win-x64.zip"
+            DownloadUrl = "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.zip"
             DependsOn = @()
             PathDirs = @("dotnet10sdk")
             EnvVars = @{ "DOTNET_HOME" = "dotnet10sdk"; "DOTNET_CLI_TELEMETRY_OPTOUT" = "1" }
@@ -230,15 +230,15 @@
             Name = "Visual C++ Runtime"
             ShortName = "vc-runtime"
             MenuGroup = "基盤・ランタイム"
-            Version = "14.44.35211"
+            Version = "14.52.37029"
             ArchivePattern = "^VC_redist\.x64-\d+(\.\d+)+\.exe$"
             ExtractStrategy = "BurnMsiExtract"
             BurnPackages = @("vcRuntimeMinimum_x64")
             ExtractPath = "System64"
             FilePattern = "\.dll$"
-            # aka.ms/vs/17/release/vc_redist.x64.exe (最新版) の転送先で、版ごとに固定された URL です。
-            DownloadUrl = "https://download.visualstudio.microsoft.com/download/pr/e9604e21-4b79-4096-a4b3-1b63d4b55b4d/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe"
-            DownloadFileName = "VC_redist.x64-14.44.35211.exe"
+            # winget の定義 (Microsoft.VCRedist.2015+.x64) と同じ、版ごとに固定された URL です。最新版の転送先 (aka.ms/vc14/vc_redist.x64.exe) とは版が異なることがあります。
+            DownloadUrl = "https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe"
+            DownloadFileName = "VC_redist.x64-14.52.37029.exe"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -253,7 +253,7 @@
             Name = "pnpm"
             ShortName = "pnpm"
             MenuGroup = "パッケージ管理"
-            Version = "12.5.1"
+            Version = "12.30.1"
             ArchivePattern = "^pnpm-\d+\.\d+\.\d+\.tgz$"
             ExtractStrategy = "NpmInstall"
             NpmPackage = "pnpm"
@@ -272,7 +272,7 @@
             Name = "@antfu/ni"
             ShortName = "antfu-ni"
             MenuGroup = "パッケージ管理"
-            Version = "30.5.0"
+            Version = "30.6.0"
             ArchivePattern = "^antfu-ni-\d+\.\d+\.\d+\.tgz$"
             ExtractStrategy = "NpmInstall"
             NpmPackage = "@antfu/ni"
@@ -346,11 +346,11 @@
             Name = "CMake"
             ShortName = "cmake"
             MenuGroup = "C/C++・ビルド"
-            Version = "4.3.5"
+            Version = "4.5.2"
             ArchivePattern = "cmake-.*-windows-x86_64\.zip$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
-            DownloadUrl = "https://github.com/Kitware/CMake/releases/download/v4.3.5/cmake-4.3.5-windows-x86_64.zip"
+            DownloadUrl = "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -381,12 +381,12 @@
             Name = "mingw-w64-x86_64-libiconv"
             ShortName = "mingw64-libiconv"
             MenuGroup = "C/C++・ビルド"
-            Version = "1.19-1"
+            Version = "1.19.1-1"
             ArchivePattern = "^mingw-w64-x86_64-libiconv-.*\.pkg\.tar\.zst$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "\.dll$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19-1-any.pkg.tar.zst"
+            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -417,13 +417,13 @@
             Name = "GNU Make"
             ShortName = "make"
             MenuGroup = "C/C++・ビルド"
-            Version = "4.4.1-5"
+            Version = "4.4.1-7"
             ArchivePattern = "^mingw-w64-x86_64-make-.*\.pkg\.tar\.zst$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "^mingw32-make\.exe$"
             RenameFiles = @{ "mingw32-make.exe" = "make.exe" }
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-5-any.pkg.tar.zst"
+            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
             DependsOn = @("mingw64-gcc-libs", "mingw64-libiconv", "mingw64-gettext-runtime")
             PathDirs = @()
             EnvVars = @{}
@@ -457,12 +457,12 @@
             Name = "Strawberry Perl"
             ShortName = "strawberry-perl"
             MenuGroup = "C/C++・ビルド"
-            Version = "5.42.3.1"
+            Version = "5.42.3.2"
             ArchivePattern = "^strawberry-perl-.*-64bit-portable\.zip$"
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "strawberry-perl"
             PostSetupScript = "strawberry-perl-setup.ps1"
-            DownloadUrl = "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54231_64bit/strawberry-perl-5.42.3.1-64bit-portable.zip"
+            DownloadUrl = "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54232_64bit/strawberry-perl-5.42.3.2-64bit-portable.zip"
             DependsOn = @()
             PathDirs = @("strawberry-perl\perl\bin")
             PathPosition = "Append"
@@ -476,12 +476,12 @@
             Name = "WinFlexBison"
             ShortName = "winflexbison"
             MenuGroup = "C/C++・ビルド"
-            Version = "2.5.25"
+            Version = "2.5.26"
             ArchivePattern = "^win_flex_bison-.*\.zip$"
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "winflexbison"
             PostSetupScript = "winflexbison-setup.ps1"
-            DownloadUrl = "https://github.com/lexxmark/winflexbison/releases/download/v2.5.25/win_flex_bison-2.5.25.zip"
+            DownloadUrl = "https://github.com/lexxmark/winflexbison/releases/download/v2.5.26/win_flex_bison-2.5.26.zip"
             DependsOn = @()
             PathDirs = @("winflexbison")
             EnvVars = @{}
@@ -499,13 +499,13 @@
             Name = "clang-format"
             ShortName = "clang-format"
             MenuGroup = "C/C++・ビルド"
-            Version = "23.1.1"
+            Version = "23.1.7"
             ArchivePattern = "^clang\+llvm-.*-x86_64-pc-windows-msvc\.tar\.xz$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "^(clang-format\.exe|git-clang-format|git-clang-format\.bat)$"
             PostSetupScript = "clang-format-setup.ps1"
-            DownloadUrl = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.1/clang+llvm-23.1.1-x86_64-pc-windows-msvc.tar.xz"
+            DownloadUrl = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.xz"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -605,11 +605,11 @@
             Name = "cloc"
             ShortName = "cloc"
             MenuGroup = "品質・計測"
-            Version = "2.10"
+            Version = "2.12"
             ArchivePattern = "^cloc-\d+\.\d+\.exe$"
             ExtractStrategy = "SingleExecutable"
             TargetName = "cloc.exe"
-            DownloadUrl = "https://github.com/AlDanial/cloc/releases/download/v2.10/cloc-2.10.exe"
+            DownloadUrl = "https://github.com/AlDanial/cloc/releases/download/v2.12/cloc-2.12.exe"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -658,12 +658,12 @@
             Name = "ReportGenerator"
             ShortName = "reportgenerator"
             MenuGroup = "品質・計測"
-            Version = "5.5.11"
+            Version = "5.6.3"
             ArchivePattern = "ReportGenerator_.*\.zip$"
             ExtractStrategy = "SubdirectoryToTarget"
             ExtractPath = "net47"
             TargetDirectory = "ReportGenerator"
-            DownloadUrl = "https://github.com/danielpalme/ReportGenerator/releases/download/v5.5.11/ReportGenerator_5.5.11.zip"
+            DownloadUrl = "https://github.com/danielpalme/ReportGenerator/releases/download/v5.6.3/ReportGenerator_5.6.3.zip"
             DependsOn = @()
             PathDirs = @("ReportGenerator")
             EnvVars = @{}
@@ -676,10 +676,10 @@
             Name = "Pandoc"
             ShortName = "pandoc"
             MenuGroup = "ドキュメント変換・生成"
-            Version = "3.11"
+            Version = "3.15"
             ArchivePattern = "pandoc-.*-windows-x86_64\.zip$"
             ExtractStrategy = "Standard"
-            DownloadUrl = "https://github.com/jgm/pandoc/releases/download/3.11/pandoc-3.11-windows-x86_64.zip"
+            DownloadUrl = "https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-windows-x86_64.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -692,10 +692,10 @@
             Name = "pandoc-crossref"
             ShortName = "pandoc-crossref"
             MenuGroup = "ドキュメント変換・生成"
-            Version = "0.3.25a"
+            Version = "0.3.27"
             ArchivePattern = "pandoc-crossref-Windows-X64-.*\.7z$"
             ExtractStrategy = "Standard"
-            DownloadUrl = "https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.25a/pandoc-crossref-Windows-X64.7z"
+            DownloadUrl = "https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.27/pandoc-crossref-Windows-X64.7z"
             DependsOn = @("pandoc")
             PathDirs = @()
             EnvVars = @{}
@@ -759,7 +759,7 @@
             Name = "MarkItDown"
             ShortName = "markitdown"
             MenuGroup = "ドキュメント変換・生成"
-            Version = "0.1.8"
+            Version = "0.1.10"
             ArchivePattern = "^$"
             ExtractStrategy = "PipInstall"
             PipPackage = "markitdown[all]"
@@ -791,7 +791,7 @@
             Name = "MkDocs Material"
             ShortName = "mkdocs-material"
             MenuGroup = "MkDocs"
-            Version = "9.7.7"
+            Version = "9.8.3"
             ArchivePattern = "^$"
             ExtractStrategy = "PipInstall"
             PipPackage = "mkdocs-material"
@@ -873,12 +873,12 @@
             Name = "Graphviz"
             ShortName = "graphviz"
             MenuGroup = "スライド・図版・メディア"
-            Version = "16.1.0"
+            Version = "16.1.3"
             ArchivePattern = "windows_10_cmake_Release_Graphviz-.*-win64\.zip$"
             ExtractStrategy = "SubdirectoryToTarget"
             ExtractPath = "bin"
             TargetDirectory = "graphviz"
-            DownloadUrl = "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.0/windows_10_cmake_Release_Graphviz-16.1.0-win64.zip"
+            DownloadUrl = "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.3/windows_10_cmake_Release_Graphviz-16.1.3-win64.zip"
             DependsOn = @()
             PathDirs = @("graphviz")
             EnvVars = @{}
@@ -891,7 +891,7 @@
             Name = "PlantUML"
             ShortName = "plantuml"
             MenuGroup = "スライド・図版・メディア"
-            Version = "1.2026.8"
+            Version = "1.2026.10"
             ArchivePattern = "plantuml-.*\.jar$"
             ExtractStrategy = "JarWithWrapper"
             JarName = "plantuml.jar"
@@ -906,7 +906,7 @@ set "JAVA_HOME=%SCRIPT_DIR%jdk-25"
 
 endlocal
 "@
-            DownloadUrl = "https://github.com/plantuml/plantuml/releases/download/v1.2026.8/plantuml-1.2026.8.jar"
+            DownloadUrl = "https://github.com/plantuml/plantuml/releases/download/v1.2026.10/plantuml-1.2026.10.jar"
             DependsOn = @("jdk")
             PathDirs = @()
             EnvVars = @{ "PLANTUML_HOME" = "" }
@@ -945,13 +945,13 @@ endlocal
             Name = "FFmpeg"
             ShortName = "ffmpeg"
             MenuGroup = "スライド・図版・メディア"
-            Version = "9.0.1"
+            Version = "9.1"
             ArchivePattern = "^ffmpeg-.*-essentials_build\.zip$"
             ExtractStrategy = "SubdirectoryToTarget"
             ExtractPath = "bin"
             TargetDirectory = "ffmpeg"
-            DownloadUrl = "https://github.com/GyanD/codexffmpeg/releases/download/9.0.1/ffmpeg-9.0.1-essentials_build.zip"
-            DownloadFileName = "ffmpeg-9.0.1-essentials_build.zip"
+            DownloadUrl = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
+            DownloadFileName = "ffmpeg-9.1-essentials_build.zip"
             DependsOn = @()
             PathDirs = @("ffmpeg")
             EnvVars = @{}
@@ -969,12 +969,12 @@ endlocal
             Name = "UDEV Gothic HSRF JPDOC EM"
             ShortName = "udev-gothic-hsrf-jpdoc-em"
             MenuGroup = "スライド・図版・メディア"
-            Version = "2.2.0.1"
+            Version = "2.2.0.2"
             ArchivePattern = "^UDEVGothic_HSRF_EM_v\d+(?:\.\d+)+\.zip$"
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "fonts\UDEVGothicHSRFJPDOCEM"
             PostSetupScript = "font-setup.ps1"
-            DownloadUrl = "https://github.com/Hondarer/udev-gothic-rf/releases/download/v2.2.0.1/UDEVGothic_HSRF_EM_v2.2.0.1.zip"
+            DownloadUrl = "https://github.com/Hondarer/udev-gothic-rf/releases/download/v2.2.0.2/UDEVGothic_HSRF_EM_v2.2.0.2.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -994,7 +994,7 @@ endlocal
             Name = "Puppeteer"
             ShortName = "puppeteer"
             MenuGroup = "文書処理用ライブラリ"
-            Version = "25.11.0"
+            Version = "25.19.0"
             ArchivePattern = "^puppeteer-\d+\.\d+\.\d+\.tgz$"
             ExtractStrategy = "NpmInstall"
             NpmPackage = "puppeteer"
@@ -1030,7 +1030,7 @@ endlocal
             Name = "@plantuml/core"
             ShortName = "plantuml-core"
             MenuGroup = "文書処理用ライブラリ"
-            Version = "1.2026.8"
+            Version = "1.2026.10"
             ArchivePattern = "^plantuml-core-\d+\.\d+\.\d+\.tgz$"
             ExtractStrategy = "NpmInstall"
             NpmPackage = "@plantuml/core"
@@ -1046,7 +1046,7 @@ endlocal
             Name = "sharp"
             ShortName = "sharp"
             MenuGroup = "文書処理用ライブラリ"
-            Version = "0.35.4"
+            Version = "0.35.6"
             ArchivePattern = "^sharp-\d+\.\d+\.\d+\.tgz$"
             ExtractStrategy = "NpmInstall"
             NpmPackage = "sharp"
@@ -1078,12 +1078,12 @@ endlocal
             Name = "GitHub CLI"
             ShortName = "gh"
             MenuGroup = "Git ホスティング・AI"
-            Version = "2.102.1"
+            Version = "2.108.0"
             ArchivePattern = "^gh_.*_windows_amd64\.zip$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = ""
             FilePattern = "^gh\.exe$"
-            DownloadUrl = "https://github.com/cli/cli/releases/download/v2.102.1/gh_2.102.1_windows_amd64.zip"
+            DownloadUrl = "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{ "GH_TELEMETRY" = "false" }
@@ -1097,12 +1097,12 @@ endlocal
             Name = "GitLab CLI"
             ShortName = "glab"
             MenuGroup = "Git ホスティング・AI"
-            Version = "1.118.0"
+            Version = "1.140.0"
             ArchivePattern = "^glab_.*_windows_amd64\.zip$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = ""
             FilePattern = "^glab\.exe$"
-            DownloadUrl = "https://gitlab.com/gitlab-org/cli/-/releases/v1.118.0/downloads/glab_1.118.0_windows_amd64.zip"
+            DownloadUrl = "https://gitlab.com/gitlab-org/cli/-/releases/v1.140.0/downloads/glab_1.140.0_windows_amd64.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{ "GLAB_SEND_TELEMETRY" = "false" }
@@ -1116,13 +1116,13 @@ endlocal
             Name = "GitHub Copilot CLI"
             ShortName = "copilot"
             MenuGroup = "Git ホスティング・AI"
-            Version = "1.0.114"
+            Version = "1.0.129"
             ArchivePattern = "^copilot-win32-x64-.*\.zip$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = ""
             FilePattern = "^copilot\.exe$"
-            DownloadUrl = "https://github.com/github/copilot-cli/releases/download/v1.0.114/copilot-win32-x64.zip"
-            DownloadFileName = "copilot-win32-x64-1.0.114.zip"
+            DownloadUrl = "https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-win32-x64.zip"
+            DownloadFileName = "copilot-win32-x64-1.0.129.zip"
             DependsOn = @("pwsh")
             PathDirs = @()
             EnvVars = @{}
@@ -1142,15 +1142,15 @@ endlocal
             Name = "Antigravity CLI"
             ShortName = "agy"
             MenuGroup = "Git ホスティング・AI"
-            Version = "1.5.12"
+            Version = "1.6.4"
             ArchivePattern = "^agy_cli_windows_x64-.*\.zip$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = ""
             FilePattern = "^antigravity\.exe$"
             # 公式インストーラーと同じく agy.exe の名前で配置します。
             RenameFiles = @{ "antigravity.exe" = "agy.exe" }
-            DownloadUrl = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.12/agy_cli_windows_x64.zip"
-            DownloadFileName = "agy_cli_windows_x64-1.5.12.zip"
+            DownloadUrl = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.4/agy_cli_windows_x64.zip"
+            DownloadFileName = "agy_cli_windows_x64-1.6.4.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -1170,7 +1170,7 @@ endlocal
             Name = "Claude Code CLI"
             ShortName = "claude"
             MenuGroup = "Git ホスティング・AI"
-            Version = "2.1.311"
+            Version = "2.1.353"
             ArchivePattern = "^claude-.*-win32-x64\.exe$"
             # 公式インストーラー (install.ps1) と同じく、取得した claude.exe の install コマンドで導入します。
             # 導入先は公式の既定どおり HOME 配下 (.local\bin と .local\share\claude) で、bin には配置しません。
@@ -1178,9 +1178,9 @@ endlocal
             TargetName = "claude.exe"
             InstallArguments = @("install", "<Version>")
             InstallRoot = "Home"
-            # 公式インストーラーと同じ配布元です。版は stable チャネルの値を使用します。
-            DownloadUrl = "https://downloads.claude.ai/claude-code-releases/2.1.311/win32-x64/claude.exe"
-            DownloadFileName = "claude-2.1.311-win32-x64.exe"
+            # 公式インストーラーと同じ配布元です。stable チャネルの転送先ではなく、版を固定した URL を使用します。
+            DownloadUrl = "https://downloads.claude.ai/claude-code-releases/2.1.353/win32-x64/claude.exe"
+            DownloadFileName = "claude-2.1.353-win32-x64.exe"
             DependsOn = @()
             # InstallRoot = "Home" のため、PathDirs、DetectFiles、CleanupPatterns は HOME からの相対パスです。
             PathDirs = @(".local\bin")
@@ -1201,7 +1201,7 @@ endlocal
             Name = "Kiro CLI"
             ShortName = "kiro-cli"
             MenuGroup = "Git ホスティング・AI"
-            Version = "3.7.1"
+            Version = "3.13.0"
             # Windows 向けの単体の実行ファイルは配布されておらず、MSI のみです。-system.msi (全ユーザー向け) は対象外です。
             ArchivePattern = "^kiro-cli-\d+(\.\d+)+-x86_64-pc-windows-msvc\.msi$"
             # 公式インストーラー (install.ps1) と同じく msiexec /i でユーザー単位にインストールします (管理者権限は不要)。
@@ -1213,8 +1213,8 @@ endlocal
             MsiUpgradeCode = "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}"
             MsiProductName = "Kiro CLI"
             # 公式インストーラー (install.ps1) と同じ配布元です。latest ではなく版を固定した URL を使用します。
-            DownloadUrl = "https://prod.download.cli.kiro.dev/stable/3.7.1/kiro-cli-x86_64-pc-windows-msvc.msi"
-            DownloadFileName = "kiro-cli-3.7.1-x86_64-pc-windows-msvc.msi"
+            DownloadUrl = "https://prod.download.cli.kiro.dev/stable/3.13.0/kiro-cli-x86_64-pc-windows-msvc.msi"
+            DownloadFileName = "kiro-cli-3.13.0-x86_64-pc-windows-msvc.msi"
             # kiro-cli.exe は VC++ ランタイム (MSVCP140.dll、VCRUNTIME140.dll など) を必要とし、MSI と install.ps1 のどちらも導入しません。
             # %LOCALAPPDATA%\Kiro-Cli の kiro-cli.exe は、PATH 上の bin に置いた DLL を読み込みます。
             DependsOn = @("vc-runtime")
@@ -1235,12 +1235,12 @@ endlocal
             ShortName = "pstools"
             MenuGroup = "システム・文字コード"
             Version = ""
-            DownloadVersion = "2.52"
+            DownloadVersion = "2.56"
             ArchivePattern = "^PSTools-.*\.zip$"
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "pstools"
             DownloadUrl = "https://download.sysinternals.com/files/PSTools.zip"
-            DownloadFileName = "PSTools-2.52.zip"
+            DownloadFileName = "PSTools-2.56.zip"
             VersionSource = @{
                 Type = "ZipEntry"
                 Path = "psversion.txt"
@@ -1282,12 +1282,12 @@ endlocal
             Name = "iconv"
             ShortName = "iconv"
             MenuGroup = "システム・文字コード"
-            Version = "1.19-1"
+            Version = "1.19.1-1"
             ArchivePattern = "^mingw-w64-x86_64-iconv-.*\.pkg\.tar\.zst$"
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "^iconv\.exe$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-iconv-1.19-1-any.pkg.tar.zst"
+            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-iconv-1.19.1-1-any.pkg.tar.zst"
             DependsOn = @("mingw64-libiconv")
             PathDirs = @()
             EnvVars = @{}

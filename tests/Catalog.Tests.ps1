@@ -111,7 +111,7 @@ Describe "packages.psd1" {
         $claude.DefaultChecked | Should Be $false
         $claude.EnvVars.Count | Should Be 0
         ($claude.DownloadFileName -match $claude.ArchivePattern) | Should Be $true
-        ("claude-2.1.311-win32-arm64.exe" -match $claude.ArchivePattern) | Should Be $false
+        ("claude-2.1.353-win32-arm64.exe" -match $claude.ArchivePattern) | Should Be $false
     }
 
     It "kiro-cli は公式と同じく MSI で %LOCALAPPDATA%\Kiro-Cli へインストールし、自己更新に任せる" {
@@ -131,8 +131,8 @@ Describe "packages.psd1" {
         $kiro.EnvVars.Count | Should Be 0
         ($kiro.DownloadFileName -match $kiro.ArchivePattern) | Should Be $true
         (Get-PackageDownloadFileName -Package $kiro) | Should Be $kiro.DownloadFileName
-        ("kiro-cli-3.7.1-x86_64-pc-windows-msvc-system.msi" -match $kiro.ArchivePattern) | Should Be $false
-        $kiro.DownloadUrl | Should Be "https://prod.download.cli.kiro.dev/stable/3.7.1/kiro-cli-x86_64-pc-windows-msvc.msi"
+        ("kiro-cli-3.13.0-x86_64-pc-windows-msvc-system.msi" -match $kiro.ArchivePattern) | Should Be $false
+        $kiro.DownloadUrl | Should Be "https://prod.download.cli.kiro.dev/stable/3.13.0/kiro-cli-x86_64-pc-windows-msvc.msi"
         $kiro.DownloadUrl.Contains("/$($kiro.Version)/") | Should Be $true
     }
 
@@ -241,15 +241,15 @@ Describe "packages.psd1" {
         $perl.ExtractStrategy | Should Be "TargetDirectory"
         $perl.TargetDirectory | Should Be "strawberry-perl"
         $perl.PostSetupScript | Should Be "strawberry-perl-setup.ps1"
-        $perl.Version | Should Be "5.42.3.1"
+        $perl.Version | Should Be "5.42.3.2"
         $perl.MenuGroup | Should Be "C/C++・ビルド"
         ($perl.PathDirs -join ",") | Should Be "strawberry-perl\perl\bin"
         $perl.PathPosition | Should Be "Append"
         @($perl.EnvVars.Keys).Count | Should Be 0
         ($perl.DetectFiles -join ",") | Should Be "strawberry-perl\perl\bin\strawberry-perl.exe"
-        ("strawberry-perl-5.42.3.1-64bit-portable.zip" -match $perl.ArchivePattern) | Should Be $true
-        ("strawberry-perl-5.42.3.1-64bit.msi" -match $perl.ArchivePattern) | Should Be $false
-        ("strawberry-perl-5.42.3.1-64bit-PDL.zip" -match $perl.ArchivePattern) | Should Be $false
+        ("strawberry-perl-5.42.3.2-64bit-portable.zip" -match $perl.ArchivePattern) | Should Be $true
+        ("strawberry-perl-5.42.3.2-64bit.msi" -match $perl.ArchivePattern) | Should Be $false
+        ("strawberry-perl-5.42.3.2-64bit-PDL.zip" -match $perl.ArchivePattern) | Should Be $false
     }
 
     It "strawberry-perl の後処理は perl.exe を改名し、ビルドに不要なものを削除する" {

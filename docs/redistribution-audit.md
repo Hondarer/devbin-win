@@ -36,7 +36,7 @@
 - `Make-Dist.ps1` が `packages` とともに配布する devbin-win 固有ファイル
 
 実ファイル数は `packages` 直下の 40 件 (第三者成果物 36 件、devbin-win 固有スクリプト 4 件)、npm のトップレベル定義 10 件 (依存アーカイブ数は各 cache manifest により変動)、pip 9 件、VSBT 65 件の合計です。
-この件数は 2026-07-23 時点のものです。2026-10-25 に `libclang` 18.1.1 (`PipInstall`) を追加しています。wheel は `Get-Packages.ps1` 実行後に `packages/pip-packages` へ入ります。2026-11-09 に `nasm` 3.02 (Windows x64 ZIP) と `strawberry-perl` 5.42.3.1 (ポータブル版 ZIP) を追加しています。2026-11-24 に `rg` 16.0.0 (Windows x64 MSVC ZIP) へ更新しています。ZIP は `Get-Packages.ps1` 実行後に `packages` へ入ります。
+この件数は 2026-07-23 時点のものです。2026-10-25 に `libclang` 18.1.1 (`PipInstall`) を追加しています。wheel は `Get-Packages.ps1` 実行後に `packages/pip-packages` へ入ります。2026-11-09 に `nasm` 3.02 (Windows x64 ZIP) と `strawberry-perl` 5.42.3.2 (ポータブル版 ZIP) を追加しています。2026-11-24 に `rg` 16.0.0 (Windows x64 MSVC ZIP) へ更新しています。ZIP は `Get-Packages.ps1` 実行後に `packages` へ入ります。
 devbin-win 固有スクリプトと配布スクリプト群はリポジトリの MIT ライセンス対象であり、現行の配布 ZIP にはルートの `LICENSE` が収録されます。
 
 本調査の判定は、取得済みのベンダー アーカイブを含む ZIP を無償で不特定多数へ公開する場合を対象としています。
@@ -59,52 +59,52 @@ devbin-win 固有スクリプトと配布スクリプト群はリポジトリの
 
 | ShortName / 対象成果物 | ライセンス・条件 | 公開時の判定 | 公開する場合の対応・根拠 |
 |---|---|---|---|
-| `nodejs` 26.9.0 | MITおよび同梱依存物の個別ライセンス | 再配布可 | ZIP内にトップレベルおよびnpm依存物のライセンスを収録。未改変ZIPを保持する。[Node.js LICENSE](https://github.com/nodejs/node/blob/v26.9.0/LICENSE) |
-| `pnpm` 12.5.1 | MIT、バンドル依存物の個別ライセンス | 再配布可 | tgz内に本体およびバンドル依存物のライセンスを収録。未改変tgzを保持する。[pnpm](https://www.npmjs.com/package/pnpm/v/12.5.1) |
-| `antfu-ni` 30.5.0 | MIT | 再配布可 | tgz内の `LICENSE` を保持する。[npm](https://www.npmjs.com/package/@antfu/ni/v/30.5.0) |
-| `pandoc` 3.11 | GPL-2.0-or-later、BSD/MIT等 | 条件付きで可 | ZIP内にGPL本文、帰属、対象ソースURLがある。公開場所から対応ソースへ同等にアクセスできる状態を配布者が維持し、URLを配布ページにも明記する。[リリース](https://github.com/jgm/pandoc/releases/tag/3.11) |
-| `pandoc-crossref` 0.3.25a | GPL-2.0-or-later | 条件付きで可 | 現行7zはexeだけで、ライセンス本文を含まない。GPL本文、著作権表示、対応ソースを追加する。[プロジェクト](https://lierdakil.github.io/pandoc-crossref/) / [リリース](https://github.com/lierdakil/pandoc-crossref/releases/tag/v0.3.25a) |
+| `nodejs` 26.15.1 | MITおよび同梱依存物の個別ライセンス | 再配布可 | ZIP内にトップレベルおよびnpm依存物のライセンスを収録。未改変ZIPを保持する。[Node.js LICENSE](https://github.com/nodejs/node/blob/v26.15.1/LICENSE) |
+| `pnpm` 12.30.1 | MIT、バンドル依存物の個別ライセンス | 再配布可 | tgz内に本体およびバンドル依存物のライセンスを収録。未改変tgzを保持する。[pnpm](https://www.npmjs.com/package/pnpm/v/12.30.1) |
+| `antfu-ni` 30.6.0 | MIT | 再配布可 | tgz内の `LICENSE` を保持する。[npm](https://www.npmjs.com/package/@antfu/ni/v/30.6.0) |
+| `pandoc` 3.15 | GPL-2.0-or-later、BSD/MIT等 | 条件付きで可 | ZIP内にGPL本文、帰属、対象ソースURLがある。公開場所から対応ソースへ同等にアクセスできる状態を配布者が維持し、URLを配布ページにも明記する。[リリース](https://github.com/jgm/pandoc/releases/tag/3.15) |
+| `pandoc-crossref` 0.3.27 | GPL-2.0-or-later | 条件付きで可 | 現行7zはexeだけで、ライセンス本文を含まない。GPL本文、著作権表示、対応ソースを追加する。[プロジェクト](https://lierdakil.github.io/pandoc-crossref/) / [リリース](https://github.com/lierdakil/pandoc-crossref/releases/tag/v0.3.27) |
 | `doxygen` 1.17.0 | GPL-2.0 | 条件付きで可 | 現行Windows ZIPは実行ファイルのみ。GPL本文と、1.17.0に対応する完全なソースへの同等アクセスを追加する。[公式リポジトリ](https://github.com/doxygen/doxygen) |
 | `doxybook2` 1.6.1 | MIT | 条件付きで可 | リリースZIPにLICENSEがない。MITの著作権・許諾表示を配布物へ追加し、静的リンク依存物の通知も確認する。[公式リポジトリ](https://github.com/Antonz0/doxybook2/tree/v1.6.1) |
-| `jdk` 25.0.4.1 | GPL-2.0-with-Classpath-exception | 条件付きで可 | ZIP内の `legal` 一式を保持し、Microsoftの対象ソースを同等に提供する。商標上、Microsoft/Javaからの承認を示唆しない。[Microsoft FAQ](https://learn.microsoft.com/en-us/java/openjdk/faq) / [サポート情報](https://learn.microsoft.com/en-us/java/openjdk/support) |
+| `jdk` 25.0.5.1 | GPL-2.0-with-Classpath-exception | 条件付きで可 | ZIP内の `legal` 一式を保持し、Microsoftの対象ソースを同等に提供する。商標上、Microsoft/Javaからの承認を示唆しない。[Microsoft FAQ](https://learn.microsoft.com/en-us/java/openjdk/faq) / [サポート情報](https://learn.microsoft.com/en-us/java/openjdk/support) |
 | `go` 1.27.5 | BSD-3-Clause および追加の特許許諾 (PATENTS)。同梱する `golang.org/x` などの第三者コードは個別ライセンス | 再配布可 | ZIP 内の `LICENSE`、`PATENTS`、`src` および `src/cmd` 配下の `vendor` にある各ライセンスを未改変のまま保持する。[Go LICENSE](https://github.com/golang/go/blob/go1.27.5/LICENSE) |
-| `graphviz` 16.1.0 | EPL-2.0および多数の同梱DLL | 要確認 | 取得ZIPは `bin` のみでLICENSE/NOTICEを含まない。EPL本文、ソース取得方法、全同梱DLLのライセンスと通知を確定するまで除外する。16.0.0 で `diffimg` は削除されている。[Graphviz License](https://graphviz.org/license/) |
-| `ffmpeg` 9.0.1 essentials | GPL-3.0、静的リンクされた多数の外部ライブラリ | 要確認 | ZIPはGPL本文とFFmpegコミットを示すが、全静的リンク依存物を含む完全な対応ソース・ビルドスクリプトの提供を確認できない。完全なソースセットをミラーできるまで除外する。[Gyan builds](https://www.gyan.dev/ffmpeg/builds/) |
-| `plantuml` 1.2026.8 | 標準jarはGPL系。jar内にGPL-2.0の本文と個別依存ライセンスあり | 条件付きで可 | 配布しているjarのライセンス種別をリリース資産名と照合し、対応ソースを同等提供する。LGPL版へ切り替える場合も別資産として再監査する。[PlantUML FAQ](https://plantuml.com/faq) |
-| `python` 3.14.7 embeddable | PSF-2.0および第三者ライセンス、Microsoft Distributable Code条件 | 再配布可 | `LICENSE.txt` を保持し、Windows上で未改変バイナリを配布する。Microsoft表示を変更せず、承認を示唆しない。[Python 3.14 copyright/license](https://docs.python.org/3.14/copyright.html) |
-| `get-pip` 26.2.1 source | MITおよびvendor依存物の個別ライセンス | 再配布可 | source tarballはライセンスとvendorコードを含む。未改変で保持する。[pip](https://pypi.org/project/pip/26.2.1/) |
-| `dotnet10sdk` 10.0.401 Windows | Microsoft .NET Library License | **再配布不可** | 同梱 `LICENSE.txt` は、SDKを使って開発したプログラムに重要な主機能を追加した場合のDistributable Code配布を規定する一方、ソフトウェア自体の公開・第三者移転を禁止する。SDK ZIPを除外し、利用者がMicrosoftから取得する方式にする。[.NET license information](https://github.com/dotnet/core/blob/main/license-information.md) |
-| `pwsh` 7.6.6 | MITおよびThirdPartyNotices | 再配布可 | ZIP内の `LICENSE.txt` と `ThirdPartyNotices.txt` を保持する。[PowerShell](https://github.com/PowerShell/PowerShell/tree/v7.6.6) |
-| `git` 2.56.0 PortableGit | GPL-2.0および多数の個別ライセンス | 条件付きで可 | SFX内にライセンス群はあるが、多数のGPL/LGPLコンポーネントを含む。Git for Windowsの同一リリースに対応する完全なソース群とビルド情報を同等提供する。[Git for Windows](https://github.com/git-for-windows/git/releases/tag/v2.56.0.windows.1) |
-| `vscode` 1.138.0 Microsoft build | Microsoft Visual Studio Code製品ライセンス | **再配布不可** | 条項5が share/publish およびスタンドアロン提供を禁止する。公式バイナリを除外し、利用者による公式ダウンロードへ変更する。MITなのは公開ソースであり、この製品バイナリではない。[製品ライセンス](https://code.visualstudio.com/license) |
-| `pstools` 2.52 | Sysinternals Software License Terms | **再配布不可** | FAQは、無償であっても第三者による配布を明示的に拒否している。ZIPを除外し、利用者がMicrosoftから取得する方式にする。[Sysinternals Licensing FAQ](https://learn.microsoft.com/en-us/sysinternals/license-faq) |
+| `graphviz` 16.1.3 | EPL-2.0および多数の同梱DLL | 要確認 | 取得ZIPは `bin` のみでLICENSE/NOTICEを含まない。EPL本文、ソース取得方法、全同梱DLLのライセンスと通知を確定するまで除外する。16.0.0 で `diffimg` は削除されている。[Graphviz License](https://graphviz.org/license/) |
+| `ffmpeg` 9.1 essentials | GPL-3.0、静的リンクされた多数の外部ライブラリ | 要確認 | ZIPはGPL本文とFFmpegコミットを示すが、全静的リンク依存物を含む完全な対応ソース・ビルドスクリプトの提供を確認できない。完全なソースセットをミラーできるまで除外する。[Gyan builds](https://www.gyan.dev/ffmpeg/builds/) |
+| `plantuml` 1.2026.10 | 標準jarはGPL系。jar内にGPL-2.0の本文と個別依存ライセンスあり | 条件付きで可 | 配布しているjarのライセンス種別をリリース資産名と照合し、対応ソースを同等提供する。LGPL版へ切り替える場合も別資産として再監査する。[PlantUML FAQ](https://plantuml.com/faq) |
+| `python` 3.14.11 embeddable | PSF-2.0および第三者ライセンス、Microsoft Distributable Code条件 | 再配布可 | `LICENSE.txt` を保持し、Windows上で未改変バイナリを配布する。Microsoft表示を変更せず、承認を示唆しない。[Python 3.14 copyright/license](https://docs.python.org/3.14/copyright.html) |
+| `get-pip` 26.3.1 source | MITおよびvendor依存物の個別ライセンス | 再配布可 | source tarballはライセンスとvendorコードを含む。未改変で保持する。[pip](https://pypi.org/project/pip/26.3.1/) |
+| `dotnet10sdk` 10.0.405 Windows | Microsoft .NET Library License | **再配布不可** | 同梱 `LICENSE.txt` は、SDKを使って開発したプログラムに重要な主機能を追加した場合のDistributable Code配布を規定する一方、ソフトウェア自体の公開・第三者移転を禁止する。SDK ZIPを除外し、利用者がMicrosoftから取得する方式にする。[.NET license information](https://github.com/dotnet/core/blob/main/license-information.md) |
+| `pwsh` 7.6.11 | MITおよびThirdPartyNotices | 再配布可 | ZIP内の `LICENSE.txt` と `ThirdPartyNotices.txt` を保持する。[PowerShell](https://github.com/PowerShell/PowerShell/tree/v7.6.11) |
+| `git` 2.56.1 PortableGit | GPL-2.0および多数の個別ライセンス | 条件付きで可 | SFX内にライセンス群はあるが、多数のGPL/LGPLコンポーネントを含む。Git for Windowsの同一リリースに対応する完全なソース群とビルド情報を同等提供する。[Git for Windows](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2) |
+| `vscode` 1.151.1 Microsoft build | Microsoft Visual Studio Code製品ライセンス | **再配布不可** | 条項5が share/publish およびスタンドアロン提供を禁止する。公式バイナリを除外し、利用者による公式ダウンロードへ変更する。MITなのは公開ソースであり、この製品バイナリではない。[製品ライセンス](https://code.visualstudio.com/license) |
+| `pstools` 2.56 | Sysinternals Software License Terms | **再配布不可** | FAQは、無償であっても第三者による配布を明示的に拒否している。ZIPを除外し、利用者がMicrosoftから取得する方式にする。[Sysinternals Licensing FAQ](https://learn.microsoft.com/en-us/sysinternals/license-faq) |
 | `inkscape` 1.4.4 | GPLおよび同梱コンポーネントの多数のライセンス | 条件付きで可 | 7z内の `COPYING`、各Pythonパッケージ等のライセンスを保持する。1.4.4 Windows buildの完全な対応ソースを同等提供する。[Inkscape license](https://inkscape.org/about/license/) |
 | `mingw64-gcc-libs` 16.2.0-3 | GPL/LGPLおよびGCC Runtime Library Exception | 条件付きで可 | pkg内の `COPYING*` とRuntime Exceptionを保持し、正確なMSYS2 source packageをミラーする。[MSYS2 package](https://packages.msys2.org/packages/mingw-w64-x86_64-gcc-libs) |
-| `mingw64-libiconv` 1.19-1 | LGPL-2.1-or-later | 条件付きで可 | pkg内のライセンスを保持し、対応ソースと、LGPLが要求する改変・再リンク可能性を損なわない。[MSYS2 package](https://packages.msys2.org/packages/mingw-w64-x86_64-libiconv) |
+| `mingw64-libiconv` 1.19.1-1 | LGPL-2.1-or-later | 条件付きで可 | pkg内のライセンスを保持し、対応ソースと、LGPLが要求する改変・再リンク可能性を損なわない。[MSYS2 package](https://packages.msys2.org/packages/mingw-w64-x86_64-libiconv) |
 | `mingw64-gettext-runtime` 1.0-1 | GPL-3.0-or-later / LGPL-2.1-or-later | 条件付きで可 | pkg内のライセンスを保持し、該当DLLごとのライセンスと正確なsource packageを提供する。[MSYS2 package](https://packages.msys2.org/packages/mingw-w64-x86_64-gettext-runtime) |
-| `iconv` 1.19-1 | GPL-3.0-or-later | 条件付きで可 | `iconv.exe` の対応ソースを同等提供し、GPL本文を配布ページからも参照可能にする。[MSYS2 package](https://packages.msys2.org/packages/mingw-w64-x86_64-iconv) |
-| `make` 4.4.1-5 | GPL-3.0-or-later | 条件付きで可 | 対象版のMSYS2 source-only tarballをミラーする。最新版のsource packageで代用しない。[MSYS2 package](https://packages.msys2.org/packages/mingw-w64-x86_64-make) |
+| `iconv` 1.19.1-1 | GPL-3.0-or-later | 条件付きで可 | `iconv.exe` の対応ソースを同等提供し、GPL本文を配布ページからも参照可能にする。[MSYS2 package](https://packages.msys2.org/packages/mingw-w64-x86_64-iconv) |
+| `make` 4.4.1-7 | GPL-3.0-or-later | 条件付きで可 | 対象版のMSYS2 source-only tarballをミラーする。最新版のsource packageで代用しない。[MSYS2 package](https://packages.msys2.org/packages/mingw-w64-x86_64-make) |
 | `nasm` 3.02 | 2-clause BSD | 再配布可 | ZIP内の `LICENSE` を未改変のまま保持する。[NASM](https://www.nasm.us/) / [nasm-3.02-win64.zip](https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip) |
-| `strawberry-perl` 5.42.3.1 portable | Perl は Artistic License 1.0 または GPL-1.0-or-later。同梱の MinGW-w64 ツールチェーン (gcc など) は GPL-3.0-or-later ほか | 要確認 | 公開前に ZIP 内のライセンス文書の配置を確認する。同梱の GPL 成果物の対応ソースを同等提供できるか確認するまで除外する。[Strawberry Perl](https://strawberryperl.com/) / [リリース](https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/tag/SP_54231_64bit) |
-| `cmake` 4.3.5 | BSD-3-Clauseおよび同梱第三者ライセンス | 再配布可 | ZIP内の `LICENSE.rst` と各 `COPYING`/`NOTICE` を保持する。[CMake](https://github.com/Kitware/CMake/tree/v4.3.5) |
-| `winflexbison` 2.5.25 | Flex は BSD、Bison とビルドスクリプトは GPL-3.0+、文書は FDL 1.3+ | 条件付きで可 | ZIP内の `COPYING`、`COPYING.flex`、`COPYING.bison`、`COPYING.DOC` を保持する。公開場所から [v2.5.25](https://github.com/lexxmark/winflexbison/tree/v2.5.25) の対応ソースへ同等にアクセスできる状態を配布者が維持する。[公式リポジトリ](https://github.com/lexxmark/winflexbison) / [リリース](https://github.com/lexxmark/winflexbison/releases/tag/v2.5.25) |
-| `clang-format` 23.1.1 | Apache-2.0 WITH LLVM-exceptionほか | 条件付きで可 | tar.xz内にLLVMライセンスがあるが深いパスにある。配布ルートのNOTICEから明示し、著作権・第三者表示を保持する。[LLVM licensing](https://llvm.org/docs/DeveloperPolicy.html#copyright-license-and-patents) |
+| `strawberry-perl` 5.42.3.2 portable | Perl は Artistic License 1.0 または GPL-1.0-or-later。同梱の MinGW-w64 ツールチェーン (gcc など) は GPL-3.0-or-later ほか | 要確認 | 公開前に ZIP 内のライセンス文書の配置を確認する。同梱の GPL 成果物の対応ソースを同等提供できるか確認するまで除外する。[Strawberry Perl](https://strawberryperl.com/) / [リリース](https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/tag/SP_54232_64bit) |
+| `cmake` 4.5.2 | BSD-3-Clauseおよび同梱第三者ライセンス | 再配布可 | ZIP内の `LICENSE.rst` と各 `COPYING`/`NOTICE` を保持する。[CMake](https://github.com/Kitware/CMake/tree/v4.5.2) |
+| `winflexbison` 2.5.26 | Flex は BSD、Bison とビルドスクリプトは GPL-3.0+、文書は FDL 1.3+ | 条件付きで可 | ZIP内の `COPYING`、`COPYING.flex`、`COPYING.bison`、`COPYING.DOC` を保持する。公開場所から [v2.5.26](https://github.com/lexxmark/winflexbison/tree/v2.5.26) の対応ソースへ同等にアクセスできる状態を配布者が維持する。[公式リポジトリ](https://github.com/lexxmark/winflexbison) / [リリース](https://github.com/lexxmark/winflexbison/releases/tag/v2.5.26) |
+| `clang-format` 23.1.7 | Apache-2.0 WITH LLVM-exceptionほか | 条件付きで可 | tar.xz内にLLVMライセンスがあるが深いパスにある。配布ルートのNOTICEから明示し、著作権・第三者表示を保持する。[LLVM licensing](https://llvm.org/docs/DeveloperPolicy.html#copyright-license-and-patents) |
 | `libclang` 18.1.1 | Apache-2.0 WITH LLVM-exception | 条件付きで可 | PyPI の未改変 wheel `libclang-18.1.1-py2.py3-none-win_amd64.whl` を保持する。公開前に wheel 内の LICENSE 本文を確認する。上流の許諾は [LICENSE.TXT](https://github.com/sighingnow/libclang/blob/llvm-18.1.1/LICENSE.TXT)。[PyPI](https://pypi.org/project/libclang/18.1.1/) |
 | `nuget` 7.9.0 | Apache-2.0 | 条件付きで可 | 単体exeにはライセンス文書がない。Apache-2.0本文、著作権、該当NOTICEを追加する。[NuGet.Client](https://github.com/NuGet/NuGet.Client/tree/release-7.9.x) |
-| `cloc` 2.10 | GPL-2.0 | 条件付きで可 | 単体exeにはライセンス・対応ソースを伴わない。GPL本文とv2.10の対応ソースを同等提供する。[cloc v2.10](https://github.com/AlDanial/cloc/tree/v2.10) |
+| `cloc` 2.12 | GPL-2.0 | 条件付きで可 | 単体exeにはライセンス・対応ソースを伴わない。GPL本文とv2.12の対応ソースを同等提供する。[cloc v2.12](https://github.com/AlDanial/cloc/tree/v2.12) |
 | `rg` 16.0.0 | Unlicense または MIT。静的リンクした PCRE2 は BSD-3-Clause。Rust 依存物は個別ライセンス | 条件付きで可 | ZIP 内の `COPYING`、`UNLICENSE`、`LICENSE-MIT` を未改変のまま保持する。公開時はタグ 16.0.0 の `Cargo.lock` から PCRE2 と Rust 依存物の第三者通知を生成して追加する。[ripgrep 16.0.0](https://github.com/BurntSushi/ripgrep/tree/16.0.0) / [ZIP](https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-pc-windows-msvc.zip) |
 | `vswhere` 3.1.7 | MIT | 条件付きで可 | 単体exeにはMIT表示がない。著作権・許諾表示を配布物へ追加する。[vswhere](https://github.com/microsoft/vswhere/tree/3.1.7) |
 | `nkf` 2.1.5 | zlib系の独自許諾 | 再配布可 | ZIP内の `LICENSE` を保持し、由来を偽らず、改変する場合は明示する。[nkf-bin](https://github.com/Hondarer/nkf-bin/tree/v2_1_5) |
 | `innoextract` 1.9 | zlib | 条件付きで可 | ZIPのREADMEはLICENSEを参照するが、そのLICENSEがZIPにない。zlibライセンス全文を追加する。[innoextract](https://github.com/dscharrer/innoextract/tree/1.9) |
 | `opencppcoverage` 0.9.9.0 | GPL-3.0 | 条件付きで可 | インストーラーに対応するGPL本文と完全なソース・ビルド情報を同等提供する。[OpenCppCoverage](https://github.com/OpenCppCoverage/OpenCppCoverage/tree/release-0.9.9.0) |
-| `reportgenerator` 5.5.11 | Apache-2.0 | 条件付きで可 | ZIP内にApache-2.0本文はある。収録DLLの第三者通知を正確なソース/依存関係から生成し、必要なNOTICEがないことを確認する。[ReportGenerator](https://github.com/danielpalme/ReportGenerator/tree/v5.5.11) |
+| `reportgenerator` 5.6.3 | Apache-2.0 | 条件付きで可 | ZIP内にApache-2.0本文はある。収録DLLの第三者通知を正確なソース/依存関係から生成し、必要なNOTICEがないことを確認する。[ReportGenerator](https://github.com/danielpalme/ReportGenerator/tree/v5.6.3) |
 | `vsbt` 14.44 / SDK 26100 | Visual Studio 2022 Diagnostic Build Tools、Windows SDK等のMicrosoft条項 | **要確認（公開版には含めない）** | 製品全体の公開ミラー許諾は確認できず、再配布可能コードとして列挙された一部ランタイムと開発ツール本体を混同できない。65ファイル全体を除外し、各利用者がライセンスを受諾してMicrosoftから取得する方式にする。[Visual Studio License Directory](https://visualstudio.microsoft.com/license-terms/) |
-| `udev-gothic-hsrf-jpdoc-em` 2.2.0.1 | SIL Open Font License 1.1 | 再配布可 | ZIP内に著作権表示とOFL全文がある。フォント単体を販売せず、改変版にReserved Font Nameを使わず、OFLを保持する。[OFL](https://openfontlicense.org/) |
+| `udev-gothic-hsrf-jpdoc-em` 2.2.0.2 | SIL Open Font License 1.1 | 再配布可 | ZIP内に著作権表示とOFL全文がある。フォント単体を販売せず、改変版にReserved Font Nameを使わず、OFLを保持する。[OFL](https://openfontlicense.org/) |
 | `editorconfig-checker` 3.7.0 | MIT | 条件付きで可 | ZIP内に本体LICENSEはある。Goバイナリへ静的リンクされた依存物のライセンス通知を対象タグから生成・追加する。[公式リポジトリ](https://github.com/editorconfig-checker/editorconfig-checker/tree/v3.7.0) |
-| `gh` 2.101.0 | MITおよびGo依存物の個別ライセンス | 条件付きで可 | ZIP内は本体LICENSEのみ。対象タグの依存物から第三者通知を生成し、必要なMIT/BSD/Apache表示を追加する。[GitHub CLI](https://github.com/cli/cli/tree/v2.101.0) |
-| `glab` 1.118.0 | MITおよびGo依存物の個別ライセンス | 条件付きで可 | ZIP内は本体LICENSEのみ。対象タグの依存物から第三者通知を生成する。[GitLab CLI](https://gitlab.com/gitlab-org/cli/-/tree/v1.118.0) |
+| `gh` 2.108.0 | MITおよびGo依存物の個別ライセンス | 条件付きで可 | ZIP内は本体LICENSEのみ。対象タグの依存物から第三者通知を生成し、必要なMIT/BSD/Apache表示を追加する。[GitHub CLI](https://github.com/cli/cli/tree/v2.108.0) |
+| `glab` 1.140.0 | MITおよびGo依存物の個別ライセンス | 条件付きで可 | ZIP内は本体LICENSEのみ。対象タグの依存物から第三者通知を生成する。[GitLab CLI](https://gitlab.com/gitlab-org/cli/-/tree/v1.140.0) |
 | `yamllint` 1.38.0 | GPL-3.0-or-later | 再配布可 | wheelはpure Pythonのソース形式で、ライセンス本文も収録する。未改変wheelを保持する。[PyPI](https://pypi.org/project/yamllint/1.38.0/) |
-| `vc-runtime` 14.44.35211 (`VC_redist.x64.exe`) | Microsoft Visual C++ 再頒布可能パッケージのライセンス条項、Visual Studio の Distributable Code 条項 | 要確認 | Distributable Code の許諾は、Visual Studio で開発したプログラムとともに配布する場合を対象とする。devbin-win がランタイム単体として公開配布してよいかは確認できていない。確認が済むまで公開版には含めない。[最新の Visual C++ 再頒布可能パッケージ](https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist) |
+| `vc-runtime` 14.52.37029 (`VC_redist.x64.exe`) | Microsoft Visual C++ 再頒布可能パッケージのライセンス条項、Visual Studio の Distributable Code 条項 | 要確認 | Distributable Code の許諾は、Visual Studio で開発したプログラムとともに配布する場合を対象とする。devbin-win がランタイム単体として公開配布してよいかは確認できていない。確認が済むまで公開版には含めない。[最新の Visual C++ 再頒布可能パッケージ](https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist) |
 
 ## 4. npm/pip依存成果物の公開時評価
 
@@ -161,7 +161,7 @@ Visual C++ Runtime 等について別途再配布可能とされるファイル�
 ### P0: 公開版を作成する前に対応
 
 1. 現行の個人用・組織内用 ZIP とは別に公開用の生成方式を設け、次の要件を満たさない構成では公開版を生成しない。
-2. `dotnet-sdk-10.0.401-win-x64.zip`、`VSCode-win32-x64-1.138.0.zip`、`PSTools-2.52.zip`、`packages/vsbt` を公開版から除外する。
+2. `dotnet-sdk-10.0.405-win-x64.zip`、`VSCode-win32-x64-1.151.1.zip`、`PSTools-2.56.zip`、`packages/vsbt` を公開版から除外する。
 3. FFmpegとGraphvizは、完全なソース/第三者ライセンスを確定できるまで公開版から除外する。
 4. 公開版から除外した製品は、利用者が各公式サイトから取得する方式にする。自動取得を行う場合も、利用者の環境で公式URLから取得し、必要なEULA受諾を省略しない。
 5. 公開版でも、現行ZIPと同様にリポジトリルートの `LICENSE` を必ず収録する。

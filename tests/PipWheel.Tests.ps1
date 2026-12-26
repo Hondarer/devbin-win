@@ -17,7 +17,7 @@ Describe "Get-PipWheelPackageNames" {
 
     It "IncludeCorePackages で Python 初期設定用のコアパッケージを返す" {
         $names = @(Get-PipWheelPackageNames -IncludeCorePackages)
-        ($names -join ",") | Should Be "pip==26.2.2,certifi==2026.10.23,setuptools,wheel,packaging,pytest"
+        ($names -join ",") | Should Be "pip==26.3.1,certifi==2026.10.23,setuptools,wheel,packaging,pytest"
     }
 
     It "Python 初期設定スクリプトがコアパッケージ一覧をインストールに使う" {
@@ -104,8 +104,8 @@ Describe "Test-PipWheelPackages" {
             }
             $required = @(Get-PipWheelPackageNames -IncludeCorePackages)
             $missing = @(Test-PipWheelPackages -DirectoryPath $dir -PackageNames $required)
-            ($missing -join ",") | Should Be "pip==26.2.2,certifi==2026.10.23"
-            foreach ($name in @("pip-26.2.2-py3-none-any.whl", "certifi-2026.10.23-py3-none-any.whl")) {
+            ($missing -join ",") | Should Be "pip==26.3.1,certifi==2026.10.23"
+            foreach ($name in @("pip-26.3.1-py3-none-any.whl", "certifi-2026.10.23-py3-none-any.whl")) {
                 New-Item -ItemType File -Path (Join-Path $dir $name) -Force | Out-Null
             }
             @(Test-PipWheelPackages -DirectoryPath $dir -PackageNames $required).Count | Should Be 0
@@ -114,12 +114,12 @@ Describe "Test-PipWheelPackages" {
         }
     }
     It "extras を含む仕様は取得引数に保持し、wheel は本体名と版で照合する" {
-        $package = New-TestPackage -ShortName "markitdown" -Version "0.1.8" -Extra @{ PipPackage = "markitdown[all]" }
+        $package = New-TestPackage -ShortName "markitdown" -Version "0.1.10" -Extra @{ PipPackage = "markitdown[all]" }
         $specs = @(Get-PipWheelDownloadSpecs -PackageConfigs @($package))
-        ($specs -join ",") | Should Be "markitdown[all]==0.1.8"
+        ($specs -join ",") | Should Be "markitdown[all]==0.1.10"
         $dir = New-TestDirectory
         try {
-            New-Item -ItemType File -Path (Join-Path $dir "markitdown-0.1.8-py3-none-any.whl") -Force | Out-Null
+            New-Item -ItemType File -Path (Join-Path $dir "markitdown-0.1.10-py3-none-any.whl") -Force | Out-Null
             @(Test-PipWheelPackages -DirectoryPath $dir -PackageNames $specs).Count | Should Be 0
             @(Test-PipWheelPackages -DirectoryPath $dir -PackageNames @("markitdown[all]")).Count | Should Be 0
             $missing = @(Test-PipWheelPackages -DirectoryPath $dir -PackageNames @("markitdown[all]==0.1.7"))
@@ -189,7 +189,7 @@ Describe "Invoke-PipWheelDownload" {
                 } -ParameterFilter { $Name -eq "python.exe" }
                 Mock Save-PipWheelPackages {
                     New-Item -ItemType Directory -Path $DestinationDir -Force | Out-Null
-                    foreach ($name in @("pip-26.2.2-py3-none-any.whl", "certifi-2026.10.23-py3-none-any.whl", "setuptools-84.0.0-py3-none-any.whl", "wheel-0.48.0-py3-none-any.whl", "packaging-26.3-py3-none-any.whl", "pytest-9.1.1-py3-none-any.whl")) {
+                    foreach ($name in @("pip-26.3.1-py3-none-any.whl", "certifi-2026.10.23-py3-none-any.whl", "setuptools-84.0.0-py3-none-any.whl", "wheel-0.48.0-py3-none-any.whl", "packaging-26.3-py3-none-any.whl", "pytest-9.1.1-py3-none-any.whl")) {
                         New-Item -ItemType File -Path (Join-Path $DestinationDir $name) -Force | Out-Null
                     }
                     return 0
@@ -198,7 +198,7 @@ Describe "Invoke-PipWheelDownload" {
                 $result = Invoke-PipWheelDownload -Packages @() -PipInstallPackages @() -DestinationDir $dest -IncludeCorePackages
                 $result.Success | Should Be $true
                 $result.Skipped | Should Be $false
-                (Test-Path (Join-Path $dest "pip-26.2.2-py3-none-any.whl")) | Should Be $true
+                (Test-Path (Join-Path $dest "pip-26.3.1-py3-none-any.whl")) | Should Be $true
                 (Test-Path (Join-Path $dest "pyyaml-6.0.3-cp313-cp313-win_amd64.whl")) | Should Be $false
                 (Test-Path (Join-Path $dest "pip-26.1.1-py3-none-any.whl")) | Should Be $false
             } finally {

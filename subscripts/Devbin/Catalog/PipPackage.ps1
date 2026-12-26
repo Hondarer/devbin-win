@@ -5,7 +5,7 @@
 # 各種追加パッケージに必要な wheel の切り替えは -IncludeCorePackages スイッチで制御します。
 
 # Python 初期セットアップ用の基本コアパッケージ一覧
-$script:DevbinPipCorePackages = @("pip==26.2.2", "certifi==2026.10.23", "setuptools", "wheel", "packaging", "pytest")
+$script:DevbinPipCorePackages = @("pip==26.3.1", "certifi==2026.10.23", "setuptools", "wheel", "packaging", "pytest")
 
 # PEP 503 に準拠した pip パッケージ名の正規化
 function Get-NormalizedPipPackageName {

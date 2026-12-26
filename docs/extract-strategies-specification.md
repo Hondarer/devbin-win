@@ -111,7 +111,7 @@ ZIP を展開し、すべてのファイルを bin ディレクトリに配置�
     ShortName = "nodejs"
     ArchivePattern = "node-v.*-win-x64\.zip$"
     ExtractStrategy = "Standard"
-    DownloadUrl = "https://nodejs.org/dist/v26.12.1/node-v26.12.1-win-x64.zip"
+    DownloadUrl = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip"
 }
 ```
 
@@ -183,7 +183,7 @@ MSYS2 パッケージ (.pkg.tar.zst) を使用した例:
     ExtractStrategy = "Subdirectory"
     ExtractPath = "bin"
     FilePattern = "^iconv\.exe$"
-    DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19-1-any.pkg.tar.zst"
+    DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst"
 }
 ```
 
@@ -198,7 +198,7 @@ RenameFiles を使用してファイル名を変更する例:
     ExtractPath = "bin"
     FilePattern = "^mingw32-make\.exe$"
     RenameFiles = @{ "mingw32-make.exe" = "make.exe" }
-    DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-5-any.pkg.tar.zst"
+    DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
 }
 ```
 
@@ -218,7 +218,7 @@ tar.xz アーカイブと PostSetupScript を使用した例:
     ExtractPath = "bin"
     FilePattern = "^(clang-format\.exe|git-clang-format|git-clang-format\.cmd)$"
     PostSetupScript = "clang-format-setup.ps1"
-    DownloadUrl = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.1/clang+llvm-23.1.1-x86_64-pc-windows-msvc.tar.xz"
+    DownloadUrl = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.xz"
 }
 ```
 
@@ -259,7 +259,7 @@ Subdirectory 戦略との違いは、抽出先が bin 直下ではなく、bin �
     ExtractStrategy = "SubdirectoryToTarget"
     ExtractPath = "bin"
     TargetDirectory = "graphviz"
-    DownloadUrl = "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.0/windows_10_cmake_Release_Graphviz-16.1.0-win64.zip"
+    DownloadUrl = "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.3/windows_10_cmake_Release_Graphviz-16.1.3-win64.zip"
 }
 ```
 
@@ -303,11 +303,11 @@ ZIP を展開後、バージョン番号を含むディレクトリ名を正規�
     ExtractStrategy = "VersionNormalized"
     VersionPattern = "^jdk-(\d+)"
     TargetDirectory = "jdk-{0}"
-    DownloadUrl = "https://aka.ms/download-jdk/microsoft-jdk-25.0.4.1-windows-x64.zip"
+    DownloadUrl = "https://aka.ms/download-jdk/microsoft-jdk-25.0.5.1-windows-x64.zip"
 }
 ```
 
-この例では、`jdk-25.0.4+11` が `jdk-25` に正規化されます。
+この例では、`jdk-25.0.5.1+2` が `jdk-25` に正規化されます。
 
 #### 適用パッケージ
 
@@ -370,7 +370,7 @@ Portable Git の MinGW PATH スクリプトなど、リポジトリで管理す�
     ArchivePattern = "dotnet-sdk-.*-win-x64\.zip$"
     ExtractStrategy = "TargetDirectory"
     TargetDirectory = "dotnet10sdk"
-    DownloadUrl = "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.403/dotnet-sdk-10.0.403-win-x64.zip"
+    DownloadUrl = "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.zip"
 }
 ```
 
@@ -384,7 +384,7 @@ PostSetupScript を使用した例:
     ExtractStrategy = "TargetDirectory"
     TargetDirectory = "python3"
     PostSetupScript = "python-setup.ps1"
-    DownloadUrl = "https://www.python.org/ftp/python/3.14.9/python-3.14.9-embed-amd64.zip"
+    DownloadUrl = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
 }
 ```
 
@@ -444,7 +444,7 @@ set "JAVA_HOME=%SCRIPT_DIR%jdk-25"
 
 endlocal
 "@
-    DownloadUrl = "https://github.com/plantuml/plantuml/releases/download/v1.2026.8/plantuml-1.2026.8.jar"
+    DownloadUrl = "https://github.com/plantuml/plantuml/releases/download/v1.2026.10/plantuml-1.2026.10.jar"
 }
 ```
 
@@ -911,7 +911,7 @@ tarball の整合性は、npm がキャッシュから読み出すときに SHA-
 @{
     Name = "@antfu/ni"
     ShortName = "antfu-ni"
-    Version = "30.5.0"
+    Version = "30.6.0"
     ArchivePattern = "^antfu-ni-\d+\.\d+\.\d+\.tgz$"
     ExtractStrategy = "NpmInstall"
     NpmPackage = "@antfu/ni"

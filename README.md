@@ -12,7 +12,7 @@ Windows 用開発バイナリの自動配置ツールです。
 from [https://nodejs.org/en](https://nodejs.org/en)
 
 - [https://nodejs.org/en/download/](https://nodejs.org/en/download/)
-    - [node-v26.12.1-win-x64.zip](https://nodejs.org/dist/v26.12.1/node-v26.12.1-win-x64.zip)
+    - [node-v26.15.1-win-x64.zip](https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip)
 
 ### Marp CLI
 
@@ -40,7 +40,7 @@ from [Mermade/widdershins](https://github.com/Mermade/widdershins)
 
 from [puppeteer/puppeteer](https://github.com/puppeteer/puppeteer)
 
-- [v25.11.0](https://www.npmjs.com/package/puppeteer/v/25.11.0)
+- [v25.19.0](https://www.npmjs.com/package/puppeteer/v/25.19.0)
     - Google Chrome はダウンロードしません。Windows では Microsoft Edge を使用します。
 
 ### MiniSearch / @plantuml/core / sharp / minimist
@@ -60,7 +60,7 @@ from [textlint/textlint](https://github.com/textlint/textlint)
 Python の共有環境 (`bin/python3`) に、次のパッケージを指定バージョンで配置します。
 
 - `mkdocs==1.6.1`
-- `mkdocs-material==9.7.7`
+- `mkdocs-material==9.8.3`
 - `markdown-callouts==0.4.0`
 - `mkdocs-awesome-nav==3.3.0`
 
@@ -69,7 +69,7 @@ Python の共有環境 (`bin/python3`) に、次のパッケージを指定バ�
 
 ### MarkItDown
 
-- `markitdown[all]==0.1.8`
+- `markitdown[all]==0.1.10`
     - 全 extras の依存パッケージとともに共有 Python (`bin/python3`) へ配置します。
     - wheel は `Get-Packages.ps1` で `packages/pip-packages/` に準備します。
 
@@ -90,15 +90,15 @@ Python の共有環境 (`bin/python3`) に、次のパッケージを指定バ�
 
 from [https://github.com/jgm/pandoc](https://github.com/jgm/pandoc)
 
-- [/releases/tag/3.11](https://github.com/jgm/pandoc/releases/tag/3.11)
-    - [pandoc-3.11-windows-x86_64.zip](https://github.com/jgm/pandoc/releases/download/3.11/pandoc-3.11-windows-x86_64.zip)
+- [/releases/tag/3.15](https://github.com/jgm/pandoc/releases/tag/3.15)
+    - [pandoc-3.15-windows-x86_64.zip](https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-windows-x86_64.zip)
 
 ### pandoc-crossref
 
 from [lierdakil/pandoc-crossref](https://github.com/lierdakil/pandoc-crossref)
 
-- [/releases/tag/v0.3.25a](https://github.com/lierdakil/pandoc-crossref/releases/tag/v0.3.25a)
-    - [pandoc-crossref-Windows-X64.7z](https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.25a/pandoc-crossref-Windows-X64.7z)
+- [/releases/tag/v0.3.27](https://github.com/lierdakil/pandoc-crossref/releases/tag/v0.3.27)
+    - [pandoc-crossref-Windows-X64.7z](https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.27/pandoc-crossref-Windows-X64.7z)
 
 ### doxygen
 
@@ -124,15 +124,15 @@ from [Antonz0/doxybook2](https://github.com/Antonz0/doxybook2)
 
 from [Download the Microsoft Build of OpenJDK](https://learn.microsoft.com/en-us/java/openjdk/download)
 
-- [OpenJDK 25.0.4.1 LTS](https://learn.microsoft.com/en-us/java/openjdk/download#openjdk-25)
-    - [microsoft-jdk-25.0.4.1-windows-x64.zip](https://aka.ms/download-jdk/microsoft-jdk-25.0.4.1-windows-x64.zip)
+- [OpenJDK 25.0.5.1 LTS](https://learn.microsoft.com/en-us/java/openjdk/download#openjdk-25)
+    - [microsoft-jdk-25.0.5.1-windows-x64.zip](https://aka.ms/download-jdk/microsoft-jdk-25.0.5.1-windows-x64.zip)
 
 ### Graphviz
 
 from [Graphviz](https://graphviz.org/)
 
 - [Download](https://graphviz.org/download/)
-    - [graphviz-16.1.0 (64-bit) ZIP archive](https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.0/windows_10_cmake_Release_Graphviz-16.1.0-win64.zip)
+    - [graphviz-16.1.3 (64-bit) ZIP archive](https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.3/windows_10_cmake_Release_Graphviz-16.1.3-win64.zip)
 
 16.0.0 以降、`diffimg` ユーティリティは含まれません。
 
@@ -140,19 +140,19 @@ from [Graphviz](https://graphviz.org/)
 
 from [plantuml](https://github.com/plantuml/plantuml)
 
-- [/releases/tag/v1.2026.8](https://github.com/plantuml/plantuml/releases/tag/v1.2026.8)
-    - [plantuml-1.2026.8.jar](https://github.com/plantuml/plantuml/releases/download/v1.2026.8/plantuml-1.2026.8.jar)
+- [/releases/tag/v1.2026.10](https://github.com/plantuml/plantuml/releases/tag/v1.2026.10)
+    - [plantuml-1.2026.10.jar](https://github.com/plantuml/plantuml/releases/download/v1.2026.10/plantuml-1.2026.10.jar)
 
 ### Python
 
 from [python.org](https://www.python.org/)
 
 - [Python Releases for Windows](https://www.python.org/downloads/windows/)
-    - [Python 3.14.9](https://www.python.org/downloads/release/python-3149/)
-        - [Windows embeddable package (64-bit)](https://www.python.org/ftp/python/3.14.9/python-3.14.9-embed-amd64.zip)
+    - [Python 3.14.11](https://www.python.org/downloads/release/python-31411/)
+        - [Windows embeddable package (64-bit)](https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip)
 
-- [pip 26.2.2](https://pypi.org/project/pip/26.2.2/)
-    - [pip-26.2.2.tar.gz](https://files.pythonhosted.org/packages/fa/e8/0842d757e483e895e670f655084cfe8b8c72580c6769a76b30b2789a0608/pip-26.2.2.tar.gz)
+- [pip 26.3.1](https://pypi.org/project/pip/26.3.1/)
+    - [pip-26.3.1.tar.gz](https://files.pythonhosted.org/packages/a0/8b/08f444d34df3d628402a0ab6ba23de930808fe69f56f4a6cd25aecbf7609/pip-26.3.1.tar.gz)
 
 完全オフライン環境での pip インストールに対応しています。
 pip のソース tarball は Get-Packages.ps1 の実行により `packages` フォルダーへ保存され、pip wheel ファイルは `packages/pip-packages` に自動ダウンロードされます。
@@ -163,7 +163,7 @@ pip のソース tarball は Get-Packages.ps1 の実行により `packages` フ�
 from [.NET のダウンロード](https://dotnet.microsoft.com/ja-jp/download/dotnet)
 
 - [.NET 10.0 のダウンロード](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0)
-    - [dotnet-sdk-10.0.403-win-x64.zip](https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.403/dotnet-sdk-10.0.403-win-x64.zip)
+    - [dotnet-sdk-10.0.405-win-x64.zip](https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.zip)
 
 ### Go
 
@@ -181,7 +181,7 @@ C コンパイラー (gcc) は含まないため、cgo と `go test -race` は�
 
 from [PowerShell 7 installation on Windows](https://learn.microsoft.com/ja-jp/powershell/scripting/install/install-powershell-on-windows)
 
-- [PowerShell 7.6.6 x64 ZIP](https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/PowerShell-7.6.6-win-x64.zip)
+- [PowerShell 7.6.11 x64 ZIP](https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.zip)
 
 ZIP アーカイブを `bin\pwsh` に展開して `pwsh` コマンドを提供します。
 Windows PowerShell 5.1 を置き換えずに共存します。
@@ -192,14 +192,14 @@ Windows PowerShell 5.1 を置き換えずに共存します。
 from [Git](https://git-scm.com/)
 
 - [Install for Windows](https://git-scm.com/install/windows)
-    - [Portable 2.56.0.4](https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.4/PortableGit-2.56.0.4-64-bit.7z.exe)
+    - [Portable 2.56.1.2](https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe)
 
 ### Visual Studio Code
 
 from [Visual Studio Code](https://code.visualstudio.com/)
 
 - [Download Visual Studio Code](https://code.visualstudio.com/Download)
-    - [x64 archive 1.143.1](https://update.code.visualstudio.com/1.143.1/win32-x64-archive/stable)
+    - [x64 archive 1.151.1](https://update.code.visualstudio.com/1.151.1/win32-x64-archive/stable)
 
 ### PsTools
 
@@ -208,7 +208,7 @@ from [Microsoft Sysinternals](https://learn.microsoft.com/sysinternals/)
 - [PsTools](https://learn.microsoft.com/ja-jp/sysinternals/downloads/pstools)
     - [PSTools.zip](https://download.sysinternals.com/files/PSTools.zip)
 
-`packages` フォルダーには `PSTools-2.52.zip` のように、バージョンを付与して保存します。
+`packages` フォルダーには `PSTools-2.56.zip` のように、バージョンを付与して保存します。
 インストール時の実バージョンは ZIP 内の `psversion.txt` から読み取り、インストール後に Sysinternals EULA を `-accepteula` で自動受諾します。
 
 ### Inkscape
@@ -228,11 +228,11 @@ mingw32-make.exe のファイル名を make.exe に変更して配置します�
 - [mingw-w64-x86_64-gcc-libs](https://packages.msys2.org/packages/mingw-w64-x86_64-gcc-libs) (GCC ランタイム DLL)
     - [mingw-w64-x86_64-gcc-libs-16.2.0-3-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-gcc-libs-16.2.0-3-any.pkg.tar.zst)
 - [mingw-w64-x86_64-libiconv](https://packages.msys2.org/packages/mingw-w64-x86_64-libiconv) (libiconv DLL)
-    - [mingw-w64-x86_64-libiconv-1.19-1-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19-1-any.pkg.tar.zst)
+    - [mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst)
 - [mingw-w64-x86_64-gettext-runtime](https://packages.msys2.org/packages/mingw-w64-x86_64-gettext-runtime) (gettext ランタイム DLL)
     - [mingw-w64-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst)
 - [mingw-w64-x86_64-make](https://packages.msys2.org/packages/mingw-w64-x86_64-make) (make.exe)
-    - [mingw-w64-x86_64-make-4.4.1-5-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-5-any.pkg.tar.zst)
+    - [mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst)
 
 ### iconv
 
@@ -242,17 +242,17 @@ iconv.exe を MSYS2 MinGW パッケージから取得します。
 実行に必要な `libiconv-2.dll` は GNU Make の依存関係として配置済みです。
 
 - [mingw-w64-x86_64-iconv](https://packages.msys2.org/packages/mingw-w64-x86_64-iconv) (iconv コマンド)
-    - [mingw-w64-x86_64-iconv-1.19-1-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-iconv-1.19-1-any.pkg.tar.zst)
+    - [mingw-w64-x86_64-iconv-1.19.1-1-any.pkg.tar.zst](https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-iconv-1.19.1-1-any.pkg.tar.zst)
 
 ### CMake
 
 from [CMake](https://cmake.org/)
 
 - [Download](https://cmake.org/download/)
-    - Latest Release (4.3.5)
+    - Latest Release (4.5.2)
         - Binary distributions
             - Windows x64 ZIP
-                - [cmake-4.3.5-windows-x86_64.zip](https://github.com/Kitware/CMake/releases/download/v4.3.5/cmake-4.3.5-windows-x86_64.zip)
+                - [cmake-4.5.2-windows-x86_64.zip](https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.zip)
 
 ### NASM
 
@@ -267,8 +267,8 @@ from [NASM](https://www.nasm.us/)
 
 from [StrawberryPerl/Perl-Dist-Strawberry](https://github.com/StrawberryPerl/Perl-Dist-Strawberry)
 
-- [/releases/tag/SP_54231_64bit](https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/tag/SP_54231_64bit)
-    - [strawberry-perl-5.42.3.1-64bit-portable.zip](https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54231_64bit/strawberry-perl-5.42.3.1-64bit-portable.zip)
+- [/releases/tag/SP_54232_64bit](https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/tag/SP_54232_64bit)
+    - [strawberry-perl-5.42.3.2-64bit-portable.zip](https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54232_64bit/strawberry-perl-5.42.3.2-64bit-portable.zip)
 
 ポータブル版の ZIP を `bin\strawberry-perl` に展開し、`perl\bin\perl.exe` を `strawberry-perl.exe` に改名します。
 `perl\bin` を PATH の後段へ追加します。`perl` で起動するものは変わりません。
@@ -279,8 +279,8 @@ gcc などのツール一式 (`c`) と標準以外の CPAN モジュール (`per
 
 from [lexxmark/winflexbison](https://github.com/lexxmark/winflexbison)
 
-- [/releases/tag/v2.5.25](https://github.com/lexxmark/winflexbison/releases/tag/v2.5.25)
-    - [win_flex_bison-2.5.25.zip](https://github.com/lexxmark/winflexbison/releases/download/v2.5.25/win_flex_bison-2.5.25.zip)
+- [/releases/tag/v2.5.26](https://github.com/lexxmark/winflexbison/releases/tag/v2.5.26)
+    - [win_flex_bison-2.5.26.zip](https://github.com/lexxmark/winflexbison/releases/download/v2.5.26/win_flex_bison-2.5.26.zip)
 
 ZIP アーカイブを `bin\winflexbison` に展開し、同一ディレクトリへ `flex.exe` と `bison.exe` の別名コピーを配置します。
 bison が参照する `data/` は実行ファイルと同じ場所に保持します。
@@ -289,8 +289,8 @@ bison が参照する `data/` は実行ファイルと同じ場所に保持し�
 
 from [LLVM Project](https://github.com/llvm/llvm-project)
 
-- [/releases/tag/llvmorg-23.1.1](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.1)
-    - [clang+llvm-23.1.1-x86_64-pc-windows-msvc.tar.xz](https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.1/clang+llvm-23.1.1-x86_64-pc-windows-msvc.tar.xz)
+- [/releases/tag/llvmorg-23.1.7](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.7)
+    - [clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.xz](https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.xz)
 
 ### libclang
 
@@ -324,8 +324,8 @@ from [BurntSushi/ripgrep](https://github.com/BurntSushi/ripgrep)
 
 from [AlDanial/cloc](https://github.com/AlDanial/cloc)
 
-- [/releases/tag/v2.10](https://github.com/AlDanial/cloc/releases/tag/v2.10)
-    - [cloc-2.10.exe](https://github.com/AlDanial/cloc/releases/download/v2.10/cloc-2.10.exe)
+- [/releases/tag/v2.12](https://github.com/AlDanial/cloc/releases/tag/v2.12)
+    - [cloc-2.12.exe](https://github.com/AlDanial/cloc/releases/download/v2.12/cloc-2.12.exe)
 
 ### nkf
 
@@ -352,8 +352,8 @@ from [OpenCppCoverage](https://github.com/OpenCppCoverage/OpenCppCoverage)
 
 from [ReportGenerator](https://github.com/danielpalme/ReportGenerator)
 
-- [/releases/tag/v5.5.11](https://github.com/danielpalme/ReportGenerator/releases/tag/v5.5.11)
-    - [ReportGenerator_5.5.11.zip](https://github.com/danielpalme/ReportGenerator/releases/download/v5.5.11/ReportGenerator_5.5.11.zip)
+- [/releases/tag/v5.6.3](https://github.com/danielpalme/ReportGenerator/releases/tag/v5.6.3)
+    - [ReportGenerator_5.6.3.zip](https://github.com/danielpalme/ReportGenerator/releases/download/v5.6.3/ReportGenerator_5.6.3.zip)
 
 ### vswhere
 
@@ -366,8 +366,8 @@ from [microsoft/vswhere](https://github.com/microsoft/vswhere)
 
 from [Hondarer/udev-gothic-rf](https://github.com/Hondarer/udev-gothic-rf)
 
-- [/releases/tag/v2.2.0.1](https://github.com/Hondarer/udev-gothic-rf/releases/tag/v2.2.0.1)
-    - [UDEVGothic_HSRF_EM_v2.2.0.1.zip](https://github.com/Hondarer/udev-gothic-rf/releases/download/v2.2.0.1/UDEVGothic_HSRF_EM_v2.2.0.1.zip)
+- [/releases/tag/v2.2.0.2](https://github.com/Hondarer/udev-gothic-rf/releases/tag/v2.2.0.2)
+    - [UDEVGothic_HSRF_EM_v2.2.0.2.zip](https://github.com/Hondarer/udev-gothic-rf/releases/download/v2.2.0.2/UDEVGothic_HSRF_EM_v2.2.0.2.zip)
 
 インストール対象フォントは `UDEVGothicHSRFJPDOCEM-{weight}.ttf` です。
 
@@ -382,15 +382,15 @@ from [editorconfig-checker/editorconfig-checker](https://github.com/editorconfig
 
 from [cli/cli](https://github.com/cli/cli)
 
-- [/releases/tag/v2.102.1](https://github.com/cli/cli/releases/tag/v2.102.1)
-    - [gh_2.102.1_windows_amd64.zip](https://github.com/cli/cli/releases/download/v2.102.1/gh_2.102.1_windows_amd64.zip)
+- [/releases/tag/v2.108.0](https://github.com/cli/cli/releases/tag/v2.108.0)
+    - [gh_2.108.0_windows_amd64.zip](https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip)
 
 ### GitHub Copilot CLI
 
 from [github/copilot-cli](https://github.com/github/copilot-cli)
 
-- [/releases/tag/v1.0.114](https://github.com/github/copilot-cli/releases/tag/v1.0.114)
-    - [copilot-win32-x64.zip](https://github.com/github/copilot-cli/releases/download/v1.0.114/copilot-win32-x64.zip)
+- [/releases/tag/v1.0.129](https://github.com/github/copilot-cli/releases/tag/v1.0.129)
+    - [copilot-win32-x64.zip](https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-win32-x64.zip)
 
 Windows 版は PowerShell 6 以降が必要です。
 devbin-win では PowerShell 7 を依存コンポーネントとして導入します。
@@ -402,8 +402,8 @@ Copilot CLI は既定値では選択されていないため、コンポーネ�
 
 from [google-antigravity/antigravity-cli](https://github.com/google-antigravity/antigravity-cli)
 
-- [/releases/tag/1.5.12](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.12)
-    - [agy_cli_windows_x64.zip](https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.12/agy_cli_windows_x64.zip)
+- [/releases/tag/1.6.4](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.6.4)
+    - [agy_cli_windows_x64.zip](https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.4/agy_cli_windows_x64.zip)
 
 devbin-win は公式インストーラーを使わずに `bin\agy.exe` へ直接配置するため、`agy install` によるユーザー PATH とシェル設定の変更は行いません。
 Antigravity CLI は既定値では選択されていないため、コンポーネント マネージャーで選択して導入してください。
@@ -415,7 +415,7 @@ Antigravity CLI は既定値では選択されていないため、コンポー�
 from [anthropics/claude-code](https://github.com/anthropics/claude-code)
 
 - [Set up Claude Code](https://code.claude.com/docs/en/setup)
-    - [claude.exe (2.1.311, win32-x64)](https://downloads.claude.ai/claude-code-releases/2.1.311/win32-x64/claude.exe)
+    - [claude.exe (2.1.353, win32-x64)](https://downloads.claude.ai/claude-code-releases/2.1.353/win32-x64/claude.exe)
 
 devbin-win は公式インストーラーと同じく、取得した `claude.exe` で `claude install` を実行し、公式の既定の導入先 (HOME 配下の `.local\bin` と `.local\share\claude`) へ導入します。
 `bin` には配置しません。設定は、導入前に環境変数 `CLAUDE_CONFIG_DIR` を設定して devbin-win の `data\.claude` に保存します。
@@ -428,7 +428,7 @@ Claude Code CLI は既定値では選択されていないため、コンポー�
 from [Kiro CLI](https://kiro.dev/docs/cli/)
 
 - [install.ps1](https://cli.kiro.dev/install.ps1)
-    - [kiro-cli-x86_64-pc-windows-msvc.msi (3.7.1)](https://prod.download.cli.kiro.dev/stable/3.7.1/kiro-cli-x86_64-pc-windows-msvc.msi)
+    - [kiro-cli-x86_64-pc-windows-msvc.msi (3.13.0)](https://prod.download.cli.kiro.dev/stable/3.13.0/kiro-cli-x86_64-pc-windows-msvc.msi)
 
 Windows 向けには MSI のみが配布されています。
 `kiro-cli update` による自己更新は、新しい版の MSI を既定の導入先 `%LOCALAPPDATA%\Kiro-Cli` へインストールします。
@@ -446,8 +446,8 @@ Kiro CLI は既定値では選択されていないため、コンポーネン�
 
 from [Microsoft Visual C++ 再頒布可能パッケージ](https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist)
 
-- [vc_redist.x64.exe (最新版)](https://aka.ms/vs/17/release/vc_redist.x64.exe)
-    - [VC_redist.x64.exe (14.44.35211)](https://download.visualstudio.microsoft.com/download/pr/e9604e21-4b79-4096-a4b3-1b63d4b55b4d/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe)
+- [vc_redist.x64.exe (最新版)](https://aka.ms/vc14/vc_redist.x64.exe)
+    - [VC_redist.x64.exe (14.52.37029)](https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe)
 
 `VC_redist.x64.exe` はシステムへ導入するインストーラーのため、devbin-win は実行しません。
 インストーラーに添付された `vc_runtimeMinimum_x64.msi` を取り出して `msiexec /a` で展開し、`msvcp140.dll` や `vcruntime140.dll` などの DLL だけを `bin` へ配置します。
@@ -459,8 +459,8 @@ from [Microsoft Visual C++ 再頒布可能パッケージ](https://learn.microso
 
 from [gitlab-org/cli](https://gitlab.com/gitlab-org/cli)
 
-- [/releases/v1.118.0](https://gitlab.com/gitlab-org/cli/-/releases/v1.118.0)
-    - [glab_1.118.0_windows_amd64.zip](https://gitlab.com/gitlab-org/cli/-/releases/v1.118.0/downloads/glab_1.118.0_windows_amd64.zip)
+- [/releases/v1.140.0](https://gitlab.com/gitlab-org/cli/-/releases/v1.140.0)
+    - [glab_1.140.0_windows_amd64.zip](https://gitlab.com/gitlab-org/cli/-/releases/v1.140.0/downloads/glab_1.140.0_windows_amd64.zip)
 
 ### Visual Studio Build Tools (VS 2022 C++ toolset 14.44 & Windows SDK v26100)
 

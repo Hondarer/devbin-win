@@ -242,7 +242,7 @@ CleanupPatterns = @(".local\share\claude\versions\*")
 コンパイラーの版など、別の版が出力に含まれるツールで、対象の版だけを抜き出すために指定します。
 
 ```powershell
-# FFmpeg の例: 先頭行の "ffmpeg version 9.0.1-essentials_build-..." から 9.0.1 を抜き出す
+# FFmpeg の例: 先頭行の "ffmpeg version 9.1-essentials_build-..." から 9.1 を抜き出す
 VersionArgs = @("-version")
 VersionOutputPattern = 'ffmpeg version (\d+(?:\.\d+)+|\d{4}-\d{2}-\d{2})'
 
@@ -362,8 +362,8 @@ DownloadHeaders = @{
     Name = "PsTools"
     ShortName = "pstools"
     Version = ""
-    DownloadVersion = "2.52"
-    DownloadFileName = "PSTools-2.52.zip"
+    DownloadVersion = "2.56"
+    DownloadFileName = "PSTools-2.56.zip"
     ArchivePattern = "^PSTools-.*\.zip$"
     VersionSource = @{
         Type = "ZipEntry"
@@ -391,7 +391,7 @@ ZIP を展開し、すべてのファイルを bin ディレクトリに配置�
     ShortName = "nodejs"
     ArchivePattern = "node-v.*-win-x64\.zip$"
     ExtractStrategy = "Standard"
-    DownloadUrl = "https://nodejs.org/dist/v26.12.1/node-v26.12.1-win-x64.zip"
+    DownloadUrl = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip"
 }
 ```
 
@@ -424,7 +424,7 @@ MSYS2 MinGW パッケージの例 (RenameFiles 使用):
     ExtractPath = "bin"
     FilePattern = "^mingw32-make\.exe$"
     RenameFiles = @{ "mingw32-make.exe" = "make.exe" }
-    DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-5-any.pkg.tar.zst"
+    DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
 }
 ```
 
@@ -449,7 +449,7 @@ ZIP を展開後、指定されたサブディレクトリの内容を指定の�
     ExtractStrategy = "SubdirectoryToTarget"
     ExtractPath = "bin"
     TargetDirectory = "graphviz"
-    DownloadUrl = "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.0/windows_10_cmake_Release_Graphviz-16.1.0-win64.zip"
+    DownloadUrl = "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.3/windows_10_cmake_Release_Graphviz-16.1.3-win64.zip"
 }
 ```
 
@@ -469,7 +469,7 @@ ZIP を展開後、バージョン番号を含むディレクトリ名を正規�
     ExtractStrategy = "VersionNormalized"
     VersionPattern = "^jdk-(\d+)"
     TargetDirectory = "jdk-{0}"
-    DownloadUrl = "https://aka.ms/download-jdk/microsoft-jdk-25.0.4.1-windows-x64.zip"
+    DownloadUrl = "https://aka.ms/download-jdk/microsoft-jdk-25.0.5.1-windows-x64.zip"
 }
 ```
 
@@ -489,7 +489,7 @@ ZIP を展開後、指定されたディレクトリ名で配置します。
     ExtractStrategy = "TargetDirectory"
     TargetDirectory = "python3"
     PostSetupScript = "python-setup.ps1"
-    DownloadUrl = "https://www.python.org/ftp/python/3.14.9/python-3.14.9-embed-amd64.zip"
+    DownloadUrl = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
 }
 ```
 
@@ -548,7 +548,7 @@ set "JAVA_HOME=%SCRIPT_DIR%jdk-25"
 
 endlocal
 "@
-    DownloadUrl = "https://github.com/plantuml/plantuml/releases/download/v1.2026.8/plantuml-1.2026.8.jar"
+    DownloadUrl = "https://github.com/plantuml/plantuml/releases/download/v1.2026.10/plantuml-1.2026.10.jar"
 }
 ```
 
@@ -578,7 +578,7 @@ endlocal
 NuGet、cloc、vswhere のように、配布物が単体の `.exe` で完結するツールに適しています。
 
 `DownloadFileName` は、保存ファイル名を明示的に固定したい場合に指定します。
-たとえば VS Code の公式固定版 URL は末尾が `stable` となるため、`DownloadFileName = "VSCode-win32-x64-1.143.1.zip"` のように指定します。
+たとえば VS Code の公式固定版 URL は末尾が `stable` となるため、`DownloadFileName = "VSCode-win32-x64-1.151.1.zip"` のように指定します。
 未指定の場合であっても `Version` が定義されていれば、保存ファイル名は自動的にバージョン付きのファイル名へ正規化されます (区切り文字の差異は同一バージョンとして判定)。
 
 ### MsiExtract 戦略
@@ -621,7 +621,7 @@ MSI を `msiexec /a` (管理者展開) でインストールせずに一時フ�
     MsiProductName = "Kiro CLI"
     PathDirs = @("Kiro-Cli")
     DetectFiles = @("Kiro-Cli\kiro-cli.exe")
-    DownloadUrl = "https://prod.download.cli.kiro.dev/stable/3.7.1/kiro-cli-x86_64-pc-windows-msvc.msi"
+    DownloadUrl = "https://prod.download.cli.kiro.dev/stable/3.13.0/kiro-cli-x86_64-pc-windows-msvc.msi"
 }
 ```
 
@@ -646,7 +646,7 @@ WiX Burn 形式のインストーラーを実行せず、添付された MSI を
     BurnPackages = @("vcRuntimeMinimum_x64")
     ExtractPath = "System64"
     FilePattern = "\.dll$"
-    DownloadFileName = "VC_redist.x64-14.44.35211.exe"
+    DownloadFileName = "VC_redist.x64-14.52.37029.exe"
     DisableIfSystemFiles = @("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 }
 ```
@@ -786,7 +786,7 @@ devbin-win のインストール先を npm のグローバル prefix として�
 @{
     Name = "pnpm"
     ShortName = "pnpm"
-    Version = "12.5.1"
+    Version = "12.30.1"
     ArchivePattern = "^pnpm-\d+\.\d+\.\d+\.tgz$"
     ExtractStrategy = "NpmInstall"
     NpmPackage = "pnpm"
