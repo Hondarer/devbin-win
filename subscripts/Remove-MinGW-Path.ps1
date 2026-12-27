@@ -1,5 +1,6 @@
 ﻿# MinGW PATH 動的削除スクリプト (PowerShell)
 # Git MinGW バイナリを現在のセッションの PATH から削除します。
+# git\bin は、通常はユーザー PATH に含まれているため残します。
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $baseDir = $scriptDir

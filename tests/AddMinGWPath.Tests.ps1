@@ -10,7 +10,8 @@ function New-MinGWTestInstall {
     param(
         [string[]]$GitExeIn = @(),
         [string[]]$EmptyDirs = @(),
-        [switch]$NoUsrBin
+        [switch]$NoUsrBin,
+        [switch]$NoGitBash
     )
 
     $root = New-TestDirectory
@@ -24,6 +25,9 @@ function New-MinGWTestInstall {
     }
     foreach ($environment in $GitExeIn) {
         New-Item -ItemType File -Path (Join-Path $root "git\$environment\bin\git.exe") -Force | Out-Null
+    }
+    if (-not $NoGitBash) {
+        New-Item -ItemType File -Path (Join-Path $root "git\bin\bash.exe") -Force | Out-Null
     }
     if (-not $NoUsrBin) {
         New-Item -ItemType Directory -Path (Join-Path $root "git\usr\bin") -Force | Out-Null
@@ -81,13 +85,13 @@ foreach ($extension in @("ps1", "cmd")) {
             @{ Label = "両方に git.exe がある構成"; GitExeIn = @("ucrt64", "mingw64"); EmptyDirs = @(); Expected = "ucrt64" }
         )
         foreach ($layout in $layouts) {
-            It "$($layout.Label) で、git.exe のあるフォルダーと usr\bin を末尾に追加する" {
+            It "$($layout.Label) で、git\bin を先頭、git.exe のあるフォルダーと usr\bin を末尾に追加する" {
                 $root = New-MinGWTestInstall -GitExeIn $layout.GitExeIn -EmptyDirs $layout.EmptyDirs
                 try {
                     $result = Invoke-MinGWPathScript -Root $root -Name "Add-MinGW-Path" -Extension $extension -PathValue "$system32;C:\External\Tool"
 
                     $result.ExitCode | Should Be 0
-                    $result.Path | Should Be "$system32;C:\External\Tool;$root\git\$($layout.Expected)\bin;$root\git\usr\bin"
+                    $result.Path | Should Be "$root\git\bin;$system32;C:\External\Tool;$root\git\$($layout.Expected)\bin;$root\git\usr\bin"
                 } finally {
                     Remove-TestDirectory -Path $root
                 }
@@ -113,7 +117,7 @@ foreach ($extension in @("ps1", "cmd")) {
                 $existing = "$root\git\usr\bin".ToUpperInvariant()
                 $result = Invoke-MinGWPathScript -Root $root -Name "Add-MinGW-Path" -Extension $extension -PathValue "$existing;$system32"
 
-                $result.Path | Should BeExactly "$existing;$system32;$root\git\ucrt64\bin"
+                $result.Path | Should BeExactly "$root\git\bin;$existing;$system32;$root\git\ucrt64\bin"
             } finally {
                 Remove-TestDirectory -Path $root
             }
@@ -125,7 +129,7 @@ foreach ($extension in @("ps1", "cmd")) {
                 $similar = "$root\git\usr\bin2;$root\git\ucrt64\bin\sub"
                 $result = Invoke-MinGWPathScript -Root $root -Name "Add-MinGW-Path" -Extension $extension -PathValue "$system32;$similar"
 
-                $result.Path | Should Be "$system32;$similar;$root\git\ucrt64\bin;$root\git\usr\bin"
+                $result.Path | Should Be "$root\git\bin;$system32;$similar;$root\git\ucrt64\bin;$root\git\usr\bin"
             } finally {
                 Remove-TestDirectory -Path $root
             }
@@ -138,7 +142,43 @@ foreach ($extension in @("ps1", "cmd")) {
                 $result = Invoke-MinGWPathScript -Root $root -Name "Add-MinGW-Path" -Extension $extension -PathValue "$special;$system32"
 
                 $result.ExitCode | Should Be 0
-                $result.Path | Should BeExactly "$special;$system32;$root\git\ucrt64\bin;$root\git\usr\bin"
+                $result.Path | Should BeExactly "$root\git\bin;$special;$system32;$root\git\ucrt64\bin;$root\git\usr\bin"
+            } finally {
+                Remove-TestDirectory -Path $root
+            }
+        }
+
+        It "後ろにある git\bin は、表記の違いや重複があっても先頭の 1 つにまとめ、別の Git の bin は動かさない" {
+            $root = New-MinGWTestInstall -GitExeIn @("ucrt64")
+            try {
+                $upper = "$root\git\bin".ToUpperInvariant()
+                $current = "C:\WSL\bin;$upper;C:\Program Files\Git\bin;$root\git\bin\;$system32"
+                $result = Invoke-MinGWPathScript -Root $root -Name "Add-MinGW-Path" -Extension $extension -PathValue $current
+
+                $result.Path | Should BeExactly "$root\git\bin;C:\WSL\bin;C:\Program Files\Git\bin;$system32;$root\git\ucrt64\bin;$root\git\usr\bin"
+            } finally {
+                Remove-TestDirectory -Path $root
+            }
+        }
+
+        It "先頭と後ろの両方に git\bin がある場合は、後ろを取り除く" {
+            $root = New-MinGWTestInstall -GitExeIn @("ucrt64")
+            try {
+                $result = Invoke-MinGWPathScript -Root $root -Name "Add-MinGW-Path" -Extension $extension -PathValue "$root\git\bin;$system32;$root\git\bin"
+
+                $result.Path | Should BeExactly "$root\git\bin;$system32;$root\git\ucrt64\bin;$root\git\usr\bin"
+            } finally {
+                Remove-TestDirectory -Path $root
+            }
+        }
+
+        It "git\bin に bash.exe がない場合は、PATH を変えずに終了コード 1 で終わる" {
+            $root = New-MinGWTestInstall -GitExeIn @("ucrt64") -NoGitBash
+            try {
+                $result = Invoke-MinGWPathScript -Root $root -Name "Add-MinGW-Path" -Extension $extension -PathValue $system32
+
+                $result.ExitCode | Should Be 1
+                $result.Path | Should BeExactly $system32
             } finally {
                 Remove-TestDirectory -Path $root
             }
@@ -174,24 +214,24 @@ foreach ($extension in @("ps1", "cmd")) {
         It "ucrt64、mingw64、usr の 3 つを、フォルダーがなくても除去し、ほかの要素を残す" {
             $root = New-MinGWTestInstall -NoUsrBin
             try {
-                $current = "$root\git\usr\bin;$root\git\mingw64\bin;$system32;$root\git\bin;C:\Program Files (x86)\Sample;$root\git\ucrt64\bin;$root\git\usr\bin2"
+                $current = "$root\git\usr\bin;$root\git\mingw64\bin;$system32;$root\git\bin;C:\Program Files (x86)\Sample;C:\Tools!Old!\bin;C:\R&D\bin;$root\git\ucrt64\bin;$root\git\usr\bin2"
                 $result = Invoke-MinGWPathScript -Root $root -Name "Remove-MinGW-Path" -Extension $extension -PathValue $current
 
                 $result.ExitCode | Should Be 0
-                $result.Path | Should BeExactly "$system32;$root\git\bin;C:\Program Files (x86)\Sample;$root\git\usr\bin2"
+                $result.Path | Should BeExactly "$system32;$root\git\bin;C:\Program Files (x86)\Sample;C:\Tools!Old!\bin;C:\R&D\bin;$root\git\usr\bin2"
             } finally {
                 Remove-TestDirectory -Path $root
             }
         }
 
-        It "Add-MinGW-Path で追加した分を元に戻す" {
+        It "Add-MinGW-Path で末尾に追加した分を取り除き、git\bin は残す" {
             $root = New-MinGWTestInstall -GitExeIn @("ucrt64")
             try {
                 $before = "$system32;C:\External\Tool"
                 $added = Invoke-MinGWPathScript -Root $root -Name "Add-MinGW-Path" -Extension $extension -PathValue $before
                 $removed = Invoke-MinGWPathScript -Root $root -Name "Remove-MinGW-Path" -Extension $extension -PathValue $added.Path
 
-                $removed.Path | Should BeExactly $before
+                $removed.Path | Should BeExactly "$root\git\bin;$before"
             } finally {
                 Remove-TestDirectory -Path $root
             }
