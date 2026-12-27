@@ -26,8 +26,8 @@ subscripts/Devbin/Extract/
 | 戦略名 | 説明 | 主な用途 |
 |--------|------|---------|
 | Standard | ZIP を展開し、すべてを bin に配置 | Node.js, Pandoc, Doxygen |
-| Subdirectory | 特定のサブディレクトリのみ抽出 | nkf, CMake, GNU Make, innoextract, iconv, clang-format, ripgrep |
-| SubdirectoryToTarget | サブディレクトリをターゲットディレクトリに抽出 | Graphviz, FFmpeg, Inkscape, Go |
+| Subdirectory | 特定のサブディレクトリのみ抽出 | nkf, GNU Make, innoextract, iconv, clang-format, ripgrep |
+| SubdirectoryToTarget | サブディレクトリをターゲットディレクトリに抽出 | Graphviz, FFmpeg, Inkscape, Go, CMake |
 | VersionNormalized | バージョン番号を正規化 | JDK, Python |
 | TargetDirectory | 指定ディレクトリに展開 | .NET SDK, VS Code, WinFlexBison, Strawberry Perl |
 | JarWithWrapper | JAR + cmd ラッパー生成 | PlantUML |
@@ -226,7 +226,7 @@ tar.xz アーカイブと PostSetupScript を使用した例:
 
 #### 適用パッケージ
 
-nkf, CMake, GNU Make, NASM, doxybook2, innoextract, iconv, mingw-w64-x86_64-libwinpthread, mingw-w64-x86_64-libgcc, mingw-w64-x86_64-libstdc++, mingw-w64-x86_64-libgomp, mingw-w64-x86_64-libatomic, mingw-w64-x86_64-libquadmath, mingw-w64-x86_64-libiconv, mingw-w64-x86_64-gettext-runtime, clang-format, ripgrep, GitHub CLI, GitLab CLI, GitHub Copilot CLI, Antigravity CLI
+nkf, GNU Make, NASM, doxybook2, innoextract, iconv, mingw-w64-x86_64-libwinpthread, mingw-w64-x86_64-libgcc, mingw-w64-x86_64-libstdc++, mingw-w64-x86_64-libgomp, mingw-w64-x86_64-libatomic, mingw-w64-x86_64-libquadmath, mingw-w64-x86_64-libiconv, mingw-w64-x86_64-gettext-runtime, clang-format, ripgrep, GitHub CLI, GitLab CLI, GitHub Copilot CLI, Antigravity CLI
 
 ### SubdirectoryToTarget 戦略
 
@@ -266,11 +266,12 @@ Subdirectory 戦略との違いは、抽出先が bin 直下ではなく、bin �
 この例では、アーカイブ内の `bin` フォルダーが `bin/graphviz` に配置されます。
 FFmpeg も同一の戦略により、アーカイブ内の `bin` フォルダーを `bin/ffmpeg` に配置します。
 `ExtractPath` に空文字列を指定すると、アーカイブのルート フォルダーの内容全体を配置します。
-Go は、アーカイブ内の `go` フォルダーの内容全体を `bin/go` に配置します。
+Go は、アーカイブ内の `go` フォルダーの内容全体を `bin/go` に配置します。  
+CMake も、アーカイブの内容全体を `bin/cmake` に配置します。`cmake.exe` は、実行時に `share` フォルダーのモジュールを使用するためです。
 
 #### 適用パッケージ
 
-Graphviz, FFmpeg, Inkscape, Go
+Graphviz, FFmpeg, Inkscape, Go, CMake
 
 ### VersionNormalized 戦略
 

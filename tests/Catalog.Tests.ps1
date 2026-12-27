@@ -198,6 +198,16 @@ Describe "packages.psd1" {
         @($values.Keys).Count | Should Be 1
     }
 
+    It "cmake は配布物の全体を bin\cmake へ配置し、cmake\bin を PATH に加える" {
+        $cmake = $packages | Where-Object { $_.ShortName -eq "cmake" }
+        $cmake.ExtractStrategy | Should Be "SubdirectoryToTarget"
+        $cmake.ExtractPath | Should Be ""
+        $cmake.TargetDirectory | Should Be "cmake"
+        ($cmake.PathDirs -join ",") | Should Be "cmake\bin"
+        ($cmake.DetectFiles -join ",") | Should Be "cmake\bin\cmake.exe"
+        $cmake.DefaultChecked | Should Be $true
+    }
+
     It "rg は bin 直下へ 16.0.0 の実行ファイルを置く" {
         $rg = $packages | Where-Object { $_.ShortName -eq "rg" }
         $rg.Name | Should Be "ripgrep"

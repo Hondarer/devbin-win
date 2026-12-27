@@ -264,6 +264,8 @@ iconv.exe を MSYS2 MinGW パッケージから取得します。
 
 from [CMake](https://cmake.org/)
 
+配布物の全体を `bin\cmake` に配置し、`bin\cmake\bin` を PATH に加えます。
+
 - [Download](https://cmake.org/download/)
     - Latest Release (4.5.2)
         - Binary distributions

@@ -344,20 +344,21 @@
             DefaultChecked = $false
         },
 
-        # CMake - Subdirectory extraction
+        # CMake - SubdirectoryToTarget extraction (share のモジュールを使うため、配布物の全体を配置)
         @{
             Name = "CMake"
             ShortName = "cmake"
             MenuGroup = "C/C++・ビルド"
             Version = "4.5.2"
             ArchivePattern = "cmake-.*-windows-x86_64\.zip$"
-            ExtractStrategy = "Subdirectory"
-            ExtractPath = "bin"
+            ExtractStrategy = "SubdirectoryToTarget"
+            ExtractPath = ""
+            TargetDirectory = "cmake"
             DownloadUrl = "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.zip"
             DependsOn = @()
-            PathDirs = @()
+            PathDirs = @("cmake\bin")
             EnvVars = @{}
-            DetectFiles = @("cmake.exe")
+            DetectFiles = @("cmake\bin\cmake.exe")
             DefaultChecked = $true
         },
 
