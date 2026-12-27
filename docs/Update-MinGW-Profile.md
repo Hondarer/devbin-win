@@ -73,7 +73,7 @@ Windows Terminal の設定ファイル (`settings.json`) を自動的に編集�
 このプロファイルで PowerShell を起動すると、自動的に次の処理が実行されます。
 
 1. `Add-MinGW-Path.ps1` スクリプトが実行されます
-2. Git に含まれる MinGW ツール (`awk`, `diff`, `grep` など) が PATH に追加されます
+2. Git に含まれる MinGW ツール (`awk`, `diff`, `grep` など) が PATH の末尾に追加されます
 3. 通常の PowerShell コマンドに加えて MinGW ツールが利用可能になります
 
 ## 前提条件
@@ -85,4 +85,5 @@ Windows Terminal の設定ファイル (`settings.json`) を自動的に編集�
 ## 注意事項
 
 - Windows Terminal を再起動して変更を反映してください。
+- `tar`、`find`、`sort`、`curl` など、Windows にも同じ名前のコマンドがある場合は、Windows 標準が優先されます。詳しくは [Install-Bin.md の MinGW ツール](Install-Bin.md#mingw-ツール) を参照してください。
 - `Add-MinGW-Path.ps1` が PATH 内で検出されない場合でもプロファイルは作成されますが、MinGW ツールは利用できません。

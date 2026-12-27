@@ -249,7 +249,10 @@ function Get-ManagedUserPathValue {
 
     foreach ($package in $Packages) {
         $pathDirs = if ($package.ContainsKey("PathDirs")) { @($package.PathDirs) } else { @() }
-        if ($pathDirs.Count -eq 0) {
+        # RemovePathDirs は PATH に含めないディレクトリです。管理対象に加えて既存の PATH から取り除き、下の再構成では追加しません。
+        $removePathDirs = if ($package.ContainsKey("RemovePathDirs")) { @($package.RemovePathDirs) } else { @() }
+        $managedDirs = @($pathDirs) + @($removePathDirs)
+        if ($managedDirs.Count -eq 0) {
             continue
         }
 
@@ -270,7 +273,7 @@ function Get-ManagedUserPathValue {
             }
         }
 
-        foreach ($relativeDir in $pathDirs) {
+        foreach ($relativeDir in $managedDirs) {
             $fullPath = Join-Path $rootDir $relativeDir
             $normalizedPath = Get-NormalizedPathString -PathValue $fullPath
             if (-not [string]::IsNullOrWhiteSpace($normalizedPath)) {

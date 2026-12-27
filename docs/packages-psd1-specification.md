@@ -54,12 +54,13 @@ packages.psd1 は PowerShell データファイル (.psd1) 形式で記述され
 
 ## コンポーネント管理プロパティ
 
-コンポーネント マネージャー (`Manage-Bin.cmd`) が使用するプロパティです。`PathDirs` / `PathPosition` / `SkipIfCommand` は PATH の再構成に使用されます。
+コンポーネント マネージャー (`Manage-Bin.cmd`) が使用するプロパティです。`PathDirs` / `RemovePathDirs` / `PathPosition` / `SkipIfCommand` は PATH の再構成に使用されます。
 
 | プロパティ | 説明 | 型 | 省略時の動作 |
 |-----------|------|-----|------------|
 | DependsOn | 依存パッケージの ShortName 配列 | string[] | `@()` (依存なし) |
 | PathDirs | PATH に追加するディレクトリ ($InstallDir からの相対パス) | string[] | `@()` (PATH 変更なし) |
+| RemovePathDirs | PATH に追加せず、既存のユーザー PATH に残っている場合に取り除くディレクトリ ($InstallDir からの相対パス) | string[] | `@()` (取り除くものなし) |
 | PathPosition | `PathDirs` を既存 PATH の前後どちらに配置するか。`Prepend` または `Append` | string | `"Prepend"` |
 | EnvVars | 設定する環境変数のハッシュテーブル | hashtable | `@{}` (環境変数変更なし) |
 | EnvVarIsLiteral | リテラル値として扱う環境変数名の配列 | string[] | `@()` (全てパスとして結合) |
@@ -107,6 +108,20 @@ PathDirs = @()                        # PATH 変更なし (bin/ ルートは共�
 ```
 
 `PathDirs` の並び順は宣言順のまま保持され、パッケージ一覧の順序と組み合わせて PATH 再構成時の優先順位になります。
+
+### RemovePathDirs
+
+ユーザー PATH に含めないと決めたディレクトリを、`$InstallDir` からの相対パスで指定します。
+過去の設定や手動の追加で残っている場合に、PATH の再構成で取り除きます。
+
+```powershell
+PathDirs = @("git", "git\bin", "git\cmd")
+RemovePathDirs = @("git\usr\bin")     # GNU の tar などが Windows 標準より先に呼ばれるのを防ぐ
+```
+
+- 再構成は、どのパッケージをインストール、再インストール、アンインストールしたときにも行われます。対象のパッケージが導入済みかどうかや、ディレクトリの有無は問いません。
+- `MsiInstall` 戦略のパッケージには適用しません。`InstallRoot` を指定したパッケージでは、`PathDirs` と同じ基準ディレクトリと条件を使います。
+- `PathDirs` と同じディレクトリは指定しないでください。
 
 ### PathPosition
 

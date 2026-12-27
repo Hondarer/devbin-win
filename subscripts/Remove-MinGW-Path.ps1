@@ -3,10 +3,12 @@
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $baseDir = $scriptDir
+$ucrtPath = Join-Path $baseDir "git\ucrt64\bin"
 $mingwPath = Join-Path $baseDir "git\mingw64\bin"
 $usrPath = Join-Path $baseDir "git\usr\bin"
 
-$pathsToRemove = @($mingwPath, $usrPath)
+# Git の版によって使うフォルダーが異なるため、両方を対象にします。
+$pathsToRemove = @($ucrtPath, $mingwPath, $usrPath)
 $currentPathEntries = $env:PATH -split ';'
 $newPathEntries = @()
 $pathChanged = $false
