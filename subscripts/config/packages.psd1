@@ -44,6 +44,9 @@
             }
             DependsOn = @()
             PathDirs = @("git", "git\bin", "git\cmd")
+            # GNU の tar、find、sort などが Windows 標準より先に呼ばれないよう、既存の PATH に残っている場合は取り除きます。
+            # 必要な場合は Add-MinGW-Path で、セッションごとに PATH の末尾へ追加します。
+            RemovePathDirs = @("git\usr\bin")
             EnvVars = @{}
             PostInstallScripts = @(
                 @{

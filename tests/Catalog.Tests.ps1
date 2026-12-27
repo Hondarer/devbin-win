@@ -272,6 +272,13 @@ Describe "packages.psd1" {
         ("nasm-3.02-win32.zip" -match $nasm.ArchivePattern) | Should Be $false
     }
 
+    It "git は usr\bin を PATH に追加せず、既存の PATH から取り除く" {
+        $git = $packages | Where-Object { $_.ShortName -eq "git" }
+        ($git.PathDirs -join ",") | Should Be "git,git\bin,git\cmd"
+        ($git.RemovePathDirs -join ",") | Should Be "git\usr\bin"
+        @($git.PathDirs | Where-Object { $git.RemovePathDirs -contains $_ }).Count | Should Be 0
+    }
+
     It "strawberry-perl は perl を改名し、perl\bin だけを PATH の後段へ置く" {
         $perl = $packages | Where-Object { $_.ShortName -eq "strawberry-perl" }
         $perl.ExtractStrategy | Should Be "TargetDirectory"

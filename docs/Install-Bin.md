@@ -665,6 +665,11 @@ Windows Terminal の `Windows PowerShell (w/MinGW)` プロファイルも、`git
 ### MinGW PATH の追加
 
 現在のセッションで MinGW ツールを有効化します。
+`git.exe` のあるフォルダー (Git の版により `git\ucrt64\bin` または `git\mingw64\bin`) と `git\usr\bin` を、PATH の末尾に追加します。
+`bash`、`git`、`sh` だけがある `git\bin` は、PATH の先頭に置きます。`make` が、WSL の `bash.exe` ではなく Git の `bash.exe` を使うようにするためです。別の Git を導入済みの場合も、このセッションでは devbin-win の `git` が優先されます。
+
+末尾に追加するため、`tar`、`find`、`sort`、`curl` など、Windows にも同じ名前のコマンドがある場合は Windows 標準が優先されます。`awk`、`diff`、`grep` など、Windows にないコマンドは Git 同梱のものが使われます。
+GNU の `tar` は、`C:\...` の `C` をリモート ホスト名とみなして失敗します。この追加順は、その問題を避けるためのものです。
 
 **コマンドプロンプト:**
 
@@ -697,7 +702,11 @@ Remove-MinGW-Path.cmd
 ### 注意事項
 
 - これらのスクリプトによる設定は、実行したセッション内でのみ有効です。新しいターミナルを開く際は、再度実行してください。
-- システムに既存の同名ツールが存在する場合、PATH の優先順位によって動作が変化します。
+- `git\bin` 以外で、既に PATH にあるフォルダーは、位置を変えません。`git\usr\bin` が `C:\WINDOWS\system32` より前にある場合は、GNU のコマンドが優先されたままになります。
+- GNU の `find` や `sort` を使うシェル スクリプトは、`git\bin\bash.exe` から起動してください。このときは、bash の中で GNU のコマンドが優先されます。`git\usr\bin\bash.exe` を直接起動すると、bash の中でも Windows 標準が優先されます。
+- `Remove-MinGW-Path` は、末尾に追加したフォルダーだけを取り除きます。`git\bin` は、通常はユーザー PATH に含まれているため、先頭に残ります。
+- ユーザー環境変数 PATH に devbin-win の `git\usr\bin` が残っている場合は、いずれかのパッケージをインストール、再インストール、またはアンインストールしたときに取り除かれます。別に導入した Git のフォルダーは変更しません。
+- `.cmd` は、PATH が 7,000 文字を大きく超えると、cmd.exe の行の長さの上限により正しく動作しません。その場合は PowerShell 版を使ってください。
 - `.cmd` は CRLF である必要があります。LF のみの `Add-MinGW-Path.cmd` / `Remove-MinGW-Path.cmd` がインストール済みの場合は、リポジトリを更新して CRLF で取り出し直したうえで `git` パッケージを再インストールしてください。`Add-VSBT-Env-*.cmd` も LF で生成済みの場合は、`Setup-VSBT.ps1` を再実行して再生成してください。
 
 ### テレメトリ設定

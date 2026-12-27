@@ -88,10 +88,28 @@ Describe "New-DevbinTempDirectory / Remove-DevbinTempDirectory" {
     }
 
     It "一時領域の外は消さない" {
-        $outside = Join-Path (Get-DevbinRepoRoot) "tests"
-        Remove-DevbinTempDirectory -Path $outside
+        # リポジトリを一時領域に置いていても、リポジトリのファイルを消さないよう、使い捨てのディレクトリで確認します。
+        $root = New-TestDirectory
+        $originalTemp = $env:TEMP
+        $originalTmp = $env:TMP
+        try {
+            $temp = Join-Path $root "temp"
+            $outside = Join-Path $root "outside"
+            $inside = Join-Path $temp "inside"
+            New-Item -ItemType Directory -Path $outside, $inside -Force | Out-Null
+            $env:TEMP = $temp
+            $env:TMP = $temp
 
-        (Test-Path $outside) | Should Be $true
+            Remove-DevbinTempDirectory -Path $outside
+            Remove-DevbinTempDirectory -Path $inside
+
+            (Test-Path $outside) | Should Be $true
+            (Test-Path $inside) | Should Be $false
+        } finally {
+            $env:TEMP = $originalTemp
+            $env:TMP = $originalTmp
+            Remove-TestDirectory -Path $root
+        }
     }
 
     It "一時領域のルート自体は削除しない" {

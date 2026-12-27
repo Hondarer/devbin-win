@@ -200,4 +200,63 @@ Describe "Get-ManagedUserPathValue" {
             Remove-TestDirectory -Path $installDir
         }
     }
+
+    It "RemovePathDirs のディレクトリを既存 PATH から取り除き、PathDirs と外部エントリを残す" {
+        $installDir = New-TestDirectory
+        try {
+            foreach ($dir in @("git\bin", "git\cmd", "git\usr\bin")) {
+                New-Item -ItemType Directory -Path (Join-Path $installDir $dir) -Force | Out-Null
+            }
+            $packages = @( (New-TestPackage -ShortName "git" -PathDirs @("git", "git\bin", "git\cmd") -Extra @{ RemovePathDirs = @("git\usr\bin") }) )
+            $external = "C:\Program Files\Git\usr\bin;C:\External\Tool"
+
+            $result = Get-ManagedUserPathValue `
+                -CurrentPath "$installDir\git\usr\bin;$external;$installDir\GIT\USR\BIN\" `
+                -InstallDir $installDir `
+                -Packages $packages `
+                -InstalledShortNames @("git")
+
+            $result | Should Be "$installDir\git;$installDir\git\bin;$installDir\git\cmd;$external"
+        } finally {
+            Remove-TestDirectory -Path $installDir
+        }
+    }
+
+    It "RemovePathDirs は、フォルダーや PathDirs がなく、別のパッケージだけが導入済みの場合も取り除く" {
+        $installDir = New-TestDirectory
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $installDir "a\bin") -Force | Out-Null
+            $packages = @(
+                (New-TestPackage -ShortName "git" -Extra @{ RemovePathDirs = @("git\usr\bin") }),
+                (New-TestPackage -ShortName "a" -PathDirs @("a\bin"))
+            )
+
+            $result = Get-ManagedUserPathValue `
+                -CurrentPath "$installDir\git\usr\bin;C:\External\Tool" `
+                -InstallDir $installDir `
+                -Packages $packages `
+                -InstalledShortNames @("a")
+
+            $result | Should Be "$installDir\a\bin;C:\External\Tool"
+        } finally {
+            Remove-TestDirectory -Path $installDir
+        }
+    }
+
+    It "MsiInstall のパッケージでは RemovePathDirs も適用しない" {
+        $installDir = New-TestDirectory
+        try {
+            $packages = @( (New-TestPackage -ShortName "kiro" -Extra @{ ExtractStrategy = "MsiInstall"; RemovePathDirs = @("Kiro-Cli") }) )
+
+            $result = Get-ManagedUserPathValue `
+                -CurrentPath "$installDir\Kiro-Cli;C:\External\Tool" `
+                -InstallDir $installDir `
+                -Packages $packages `
+                -InstalledShortNames @()
+
+            $result | Should Be "$installDir\Kiro-Cli;C:\External\Tool"
+        } finally {
+            Remove-TestDirectory -Path $installDir
+        }
+    }
 }
