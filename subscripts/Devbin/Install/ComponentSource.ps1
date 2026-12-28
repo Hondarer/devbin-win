@@ -108,50 +108,14 @@ function Test-VsBuildToolsSourceAvailable {
     return ($payloadFiles.Count -gt 0)
 }
 
+# 部品の配布物が packages にすべてそろっているかを調べます。
 function Test-ComponentSourceAvailable {
     param(
         [hashtable]$PackageConfig,
         [string]$PackagesDir
     )
 
-    if ($null -eq $PackageConfig) {
-        return $false
-    }
-
-    $strategy = if ($PackageConfig.ContainsKey("ExtractStrategy")) { [string]$PackageConfig.ExtractStrategy } else { "" }
-
-    if ($strategy -eq "NpmInstall") {
-        $npmCacheStatus = Get-NpmCacheStatus -PackageConfig $PackageConfig -PackagesDir $PackagesDir
-        return [bool]$npmCacheStatus.IsValid
-    }
-
-    if ($strategy -eq "PipInstall") {
-        $pipPackagesDir = Join-Path $PackagesDir "pip-packages"
-        $requiredPipWheels = Get-PipWheelPackageNames -PackageConfigs @($PackageConfig)
-        $missingPipWheels = @(Test-PipWheelPackages -DirectoryPath $pipPackagesDir -PackageNames $requiredPipWheels)
-        return ($missingPipWheels.Count -eq 0)
-    }
-
-    if ($strategy -eq "VSBuildTools") {
-        return (Test-VsBuildToolsSourceAvailable -PackageConfig $PackageConfig -PackagesDir $PackagesDir)
-    }
-
-    $archiveFile = Find-ComponentArchiveFile -PackageConfig $PackageConfig -PackagesDir $PackagesDir
-    if ([string]::IsNullOrWhiteSpace($archiveFile)) {
-        return $false
-    }
-
-    $shortName = if ($PackageConfig.ContainsKey("ShortName")) { [string]$PackageConfig.ShortName } else { "" }
-    if ($strategy -eq "CopyToPackages" -or $shortName -eq "get-pip") {
-        $pipPackagesDir = Join-Path $PackagesDir "pip-packages"
-        $corePackages = @(Get-PipWheelPackageNames -IncludeCorePackages)
-        $missingCoreWheels = @(Test-PipWheelPackages -DirectoryPath $pipPackagesDir -PackageNames $corePackages)
-        if ($missingCoreWheels.Count -gt 0) {
-            return $false
-        }
-    }
-
-    return $true
+    return @(Get-ComponentMissingSourceNames -PackageConfig $PackageConfig -PackagesDir $PackagesDir).Count -eq 0
 }
 
 function Test-ComponentTreeSourceAvailable {
@@ -207,7 +171,7 @@ function Invoke-PackageAcquisitionForShortNames {
         [string]$InstallDir,
         [string]$ScriptDir,
         [array]$Packages = @(),
-        [switch]$WithInstalledPython
+        [switch]$WithInstalledRuntimes
     )
 
     $context = New-DevbinContext -InstallDir $InstallDir -SubscriptsDir $ScriptDir
@@ -217,9 +181,17 @@ function Invoke-PackageAcquisitionForShortNames {
     $pythonScriptsDir = if ([string]::IsNullOrWhiteSpace($pythonDir)) { "" } else { Join-Path $pythonDir "Scripts" }
 
     try {
-        # インストール済みの Python を使用して wheel を取得できるよう、環境変数 PATH の先頭に追加します。
-        if ($WithInstalledPython -and -not [string]::IsNullOrWhiteSpace($pythonDir) -and (Test-Path (Join-Path $pythonDir "python.exe"))) {
-            $pathEntries = @($pythonDir, $pythonScriptsDir) | Where-Object { Test-Path $_ }
+        # インストール済みの Node.js と Python を使用して npm キャッシュと wheel を取得できるよう、環境変数 PATH の先頭に追加します。
+        # 導入処理が更新するのはユーザー環境変数の PATH だけで、同じ計画の中で導入した直後は、実行中のプロセスの PATH に含まれないためです。
+        # 導入の途中のファイルだけが残ったものは、PATH にある使えるものを隠さないよう追加しません。
+        if ($WithInstalledRuntimes) {
+            $pathEntries = @()
+            if (-not [string]::IsNullOrWhiteSpace($pythonDir) -and (Test-PipCommand -PythonCommandPath (Join-Path $pythonDir "python.exe"))) {
+                $pathEntries += @(@($pythonDir, $pythonScriptsDir) | Where-Object { Test-Path $_ })
+            }
+            if (Test-NpmCommand -NpmCommandPath (Join-Path $InstallDir "npm.cmd")) {
+                $pathEntries += $InstallDir
+            }
             if ($pathEntries.Count -gt 0) {
                 $env:PATH = ($pathEntries -join ';') + ";" + $env:PATH
             }
@@ -273,7 +245,7 @@ function Resolve-ComponentSource {
             }
 
             Write-Host "  ダウンロードを試みます..." -ForegroundColor Yellow
-            Invoke-PackageAcquisitionForShortNames -ShortNames @($ShortName) -InstallDir $InstallDir -ScriptDir $ScriptDir -Packages $Packages | Out-Null
+            Invoke-PackageAcquisitionForShortNames -ShortNames @($ShortName) -InstallDir $InstallDir -ScriptDir $ScriptDir -Packages $Packages -WithInstalledRuntimes | Out-Null
 
             $npmCacheStatus = Get-NpmCacheStatus -PackageConfig $PackageConfig -PackagesDir $PackagesDir
             if (-not $npmCacheStatus.IsValid) {
@@ -299,7 +271,7 @@ function Resolve-ComponentSource {
             }
 
             Write-Host "  ダウンロードを試みます..." -ForegroundColor Yellow
-            Invoke-PackageAcquisitionForShortNames -ShortNames @($ShortName) -InstallDir $InstallDir -ScriptDir $ScriptDir -Packages $Packages -WithInstalledPython | Out-Null
+            Invoke-PackageAcquisitionForShortNames -ShortNames @($ShortName) -InstallDir $InstallDir -ScriptDir $ScriptDir -Packages $Packages -WithInstalledRuntimes | Out-Null
 
             $missingPipWheels = @(Test-PipWheelPackages -DirectoryPath $pipPackagesDir -PackageNames $requiredPipWheels)
             if ($missingPipWheels.Count -gt 0) {
@@ -354,4 +326,156 @@ function Resolve-ComponentSource {
     $result.Success = $true
     $result.ArchiveFile = $archiveFile
     return $result
+}
+
+# 部品の配布物のうち、packages にないものの名前を返します。すべてそろっていれば何も返しません。
+function Get-ComponentMissingSourceNames {
+    param(
+        [hashtable]$PackageConfig,
+        [string]$PackagesDir
+    )
+
+    $strategy = if ($PackageConfig.ContainsKey("ExtractStrategy")) { [string]$PackageConfig.ExtractStrategy } else { "" }
+    $pipPackagesDir = Join-Path $PackagesDir "pip-packages"
+
+    if ($strategy -eq "NpmInstall") {
+        if (-not (Get-NpmCacheStatus -PackageConfig $PackageConfig -PackagesDir $PackagesDir).IsValid) {
+            "npm のキャッシュ (npm-packages\$($PackageConfig.ShortName))。取得には、導入済みの npm が必要です"
+        }
+        return
+    }
+    if ($strategy -eq "PipInstall") {
+        foreach ($name in @(Test-PipWheelPackages -DirectoryPath $pipPackagesDir -PackageNames @(Get-PipWheelPackageNames -PackageConfigs @($PackageConfig)))) {
+            "$name の wheel (pip-packages)。取得には、導入済みの Python が必要です"
+        }
+        return
+    }
+    if ($strategy -eq "VSBuildTools") {
+        if (-not (Test-VsBuildToolsSourceAvailable -PackageConfig $PackageConfig -PackagesDir $PackagesDir)) {
+            "Visual Studio Build Tools の配布物 (vsbt)"
+        }
+        return
+    }
+
+    if ([string]::IsNullOrWhiteSpace((Find-ComponentArchiveFile -PackageConfig $PackageConfig -PackagesDir $PackagesDir))) {
+        $fileName = Get-ComponentArchiveFileName -PackageConfig $PackageConfig
+        if ($fileName) { $fileName } else { "ファイル名が $($PackageConfig.ArchivePattern) に一致するファイル" }
+    }
+    # オンラインでは、Python の初期設定 (python-setup.ps1) が不足している wheel を導入中に取得するため、不足として扱いません。
+    if ($strategy -eq "CopyToPackages" -and (Test-DevbinOfflineMode -PackagesDir $PackagesDir)) {
+        foreach ($name in @(Test-PipWheelPackages -DirectoryPath $pipPackagesDir -PackageNames @(Get-PipWheelPackageNames -IncludeCorePackages))) {
+            "$name の wheel (pip-packages)"
+        }
+    }
+}
+
+# npm が動くかを調べます。導入の途中のファイルだけが残った npm は、npm.cmd があっても動きません。
+function Test-NpmCommand {
+    param([string]$NpmCommandPath)
+
+    return (Test-ExternalCommandSucceeds -FilePath $NpmCommandPath -ArgumentList @("--version"))
+}
+
+# Python の pip が動くかを調べます。次のものは、python.exe があっても動きません。
+# 導入の途中のファイルだけが残った Python と、Windows が既定で置く python.exe (Microsoft Store を案内するだけの別名) です。
+function Test-PipCommand {
+    param([string]$PythonCommandPath)
+
+    return (Test-ExternalCommandSucceeds -FilePath $PythonCommandPath -ArgumentList @("-m", "pip", "--version"))
+}
+
+# npm または pip の部品の配布物を、変更を始める前ではなく、導入の途中で取得するかを調べます。
+# 取得に使う npm または pip が動かず、Node.js または Python を同じ計画で導入または再インストールする場合は、その前には取得できないためです。
+# 記録や実行ファイルがあっても壊れていて動かないものがあるため、記録の有無ではなく、実際に動くかどうかで判断します。
+# 対象は、取得に失敗しても、いま使えているものを失わない部品だけです。
+#   npm の部品    : 既存のパッケージを先に削除しないため、状態によらず対象です。
+#   pip の部品    : 再インストールでは、既存のファイルを削除してから配布物を取得します。そのため、使えない部品 (DeferrableShortNames) だけが対象です。
+# DeferrableShortNames には、新しくインストールする部品と、壊れている部品の ShortName を指定します。計画の中の Python が壊れている場合は、一緒に再インストールする部品も加えます。
+function Test-ComponentSourceDeferred {
+    param(
+        [hashtable]$PackageConfig,
+        [string[]]$PlannedShortNames,
+        [string[]]$DeferrableShortNames,
+        [array]$Packages,
+        [string]$InstallDir,
+        [string]$PackagesDir
+    )
+
+    $runtimeName = switch ([string]$PackageConfig.ExtractStrategy) { "NpmInstall" { "nodejs" } "PipInstall" { "python" } default { return $false } }
+    if (Test-DevbinOfflineMode -PackagesDir $PackagesDir) {
+        return $false
+    }
+    if ($runtimeName -eq "python" -and $DeferrableShortNames -notcontains $PackageConfig.ShortName) {
+        return $false
+    }
+    if ($PlannedShortNames -notcontains $runtimeName) {
+        return $false
+    }
+
+    # 導入先のものと、取得の処理が PATH から選ぶものを調べます。
+    if ($runtimeName -eq "nodejs") {
+        return (-not (Test-NpmCommand -NpmCommandPath (Join-Path $InstallDir "npm.cmd")) -and -not (Test-NpmCommand -NpmCommandPath "npm.cmd"))
+    }
+    $pythonDir = Get-PythonDirectory -Packages $Packages -InstallDir $InstallDir
+    return (-not (Test-PipCommand -PythonCommandPath (Join-Path $pythonDir "python.exe")) -and -not (Test-PipCommand -PythonCommandPath "python.exe"))
+}
+
+# インストールと再インストールに必要な配布物を、変更を始める前にそろえます。packages にないものは取得を試みます。
+# ShortNames には計画で導入するすべての部品を、DeferrableShortNames には Test-ComponentSourceDeferred に渡す部品を指定します。
+# 計画の部品が依存する CopyToPackages の部品 (pip 本体など) は、導入済みで計画に入らない場合も、packages のファイルを導入に使うため対象に加えます。
+# 戻り値: 用意できなかった配布物 (ShortName / Name / Item) の一覧。すべてそろえば何も返しません。
+function Get-ChangePlanMissingSources {
+    param(
+        [string[]]$ShortNames,
+        [string[]]$DeferrableShortNames = @(),
+        [array]$Packages,
+        [string]$InstallDir,
+        [string]$ScriptDir
+    )
+
+    $packagesDir = Get-PackagesDirectory -ScriptDir $ScriptDir
+    $offline = Test-DevbinOfflineMode -PackagesDir $packagesDir
+
+    $requiredNames = foreach ($shortName in $ShortNames) {
+        $package = Get-PackageByShortName -ShortName $shortName -Packages $Packages
+        foreach ($dependencyName in @(if ($package -and $package.ContainsKey("DependsOn")) { $package.DependsOn }) | Where-Object { $_ }) {
+            $dependency = Get-PackageByShortName -ShortName $dependencyName -Packages $Packages
+            if ($dependency -and [string]$dependency.ExtractStrategy -eq "CopyToPackages") { $dependencyName }
+        }
+        $shortName
+    }
+
+    foreach ($shortName in @($requiredNames | Where-Object { $_ } | Select-Object -Unique)) {
+        $package = Get-PackageByShortName -ShortName $shortName -Packages $Packages
+        if (-not $package) { continue }
+        if (Test-ComponentSourceDeferred -PackageConfig $package -PlannedShortNames $ShortNames -DeferrableShortNames $DeferrableShortNames `
+                -Packages $Packages -InstallDir $InstallDir -PackagesDir $packagesDir) {
+            continue
+        }
+
+        $acquisitionFailed = $false
+        try {
+            if ([string]$package.ExtractStrategy -eq "VSBuildTools" -and -not $offline) {
+                # 配布物が一式そろっているかはファイルの有無では分からないため、取得処理に照合と不足分の取得を任せます。
+                $acquisitionFailed = -not (Invoke-PackageAcquisitionForShortNames -ShortNames @($shortName) -InstallDir $InstallDir -ScriptDir $ScriptDir -Packages $Packages |
+                    Select-Object -Last 1)
+            } elseif (@(Get-ComponentMissingSourceNames -PackageConfig $package -PackagesDir $packagesDir).Count -gt 0) {
+                Write-Host ""
+                Write-Host "  $($package.Name) の配布物を準備中..."
+                Resolve-ComponentSource -ShortName $shortName -PackageConfig $package -Packages $Packages `
+                    -InstallDir $InstallDir -ScriptDir $ScriptDir -PackagesDir $packagesDir | Out-Null
+            }
+        } catch {
+            Write-Host "    Error: $($_.Exception.Message)" -ForegroundColor Red
+            $acquisitionFailed = $true
+        }
+
+        $missingNames = @(Get-ComponentMissingSourceNames -PackageConfig $package -PackagesDir $packagesDir)
+        if ($acquisitionFailed -and $missingNames.Count -eq 0) {
+            $missingNames = @("配布物の取得に失敗しました")
+        }
+        foreach ($missingName in $missingNames) {
+            [PSCustomObject]@{ ShortName = $shortName; Name = [string]$package.Name; Item = $missingName }
+        }
+    }
 }

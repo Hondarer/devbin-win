@@ -122,30 +122,15 @@ InModuleScope Devbin {
             { Assert-DevbinStorageTreeSafe -Path $TestDrive } | Should Throw
         }
         It 'reports deletion errors instead of silently succeeding' {
-            Mock Remove-Item { throw 'locked' }
+            Mock Remove-DirectoryTree { [PSCustomObject]@{ Success = $false; ErrorMessage = 'locked' } }
             { Remove-DevbinUserStorage -RemoveData } | Should Throw 'locked'
         }
         It 'refuses a reparse point before removal' {
             Mock Get-Item { [PSCustomObject]@{ Attributes = [IO.FileAttributes]::ReparsePoint } }
-            Mock Remove-Item { throw 'must not remove' }
-            { Remove-DevbinUserStorage -RemoveData -RemoveLogs } | Should Throw
-            Assert-MockCalled Remove-Item -Scope It -Times 0 -Exactly
+            { Remove-DevbinUserStorage -RemoveData -RemoveLogs } | Should Throw 'リンクになっています'
+            Test-Path (Join-Path (Get-DevbinDataDirectory) 'settings') | Should Be $true
+            Test-Path (Join-Path (Get-DevbinLogDirectory) 'old.log') | Should Be $true
         }
-        It 'refuses a nested reparse point before deleting either area' {
-            Mock Get-Item { [PSCustomObject]@{ Attributes = [IO.FileAttributes]::Directory } }
-            Mock Get-ChildItem { [PSCustomObject]@{ Attributes = [IO.FileAttributes]::ReparsePoint; FullName = 'nested-link' } }
-            Mock Remove-Item { throw 'must not remove' }
-            { Remove-DevbinUserStorage -RemoveData -RemoveLogs } | Should Throw
-            Assert-MockCalled Remove-Item -Scope It -Times 0 -Exactly
-        }
-        It 'refuses a reparse point inside bin' {
-            $binDirectory = Join-Path (Get-DevbinUserStorageRoot) 'bin'
-            New-Item -ItemType Directory -Path $binDirectory -Force | Out-Null
-            Mock Get-Item { [PSCustomObject]@{ Attributes = [IO.FileAttributes]::Directory } }
-            Mock Get-ChildItem { [PSCustomObject]@{ Attributes = [IO.FileAttributes]::ReparsePoint; FullName = 'bin-link' } }
-            { Assert-DevbinStorageTreeSafe -Path $binDirectory } | Should Throw
-        }
-
     }
 }
 
@@ -159,7 +144,7 @@ InModuleScope Devbin {
             Mock Read-ConfirmationKey { $false }
             Mock Remove-UserEnvVarsPointingToRoot { @() }
             Mock Remove-UserPathEntriesPointingToRoot {}
-            Mock Remove-FontRegistrationsPointingToRoot {}
+            Mock Remove-FontRegistrationsPointingToPath {}
             Mock Remove-WindowsTerminalProfilesForRoot {}
             Mock Unregister-VswhereInstanceIfPointingToRoot {}
             Mock Sync-EnvironmentVariables {}
@@ -385,5 +370,156 @@ Describe 'Manage applies the storage configuration' {
 
     It 'no longer ships a separate home setup script' {
         Test-Path (Join-Path (Get-DevbinSubscriptsDir) 'Setup-Home.ps1') | Should Be $false
+    }
+}
+
+Describe "削除の前の検査" {
+
+    Mock Get-DevbinUserStorageRoot -ModuleName Devbin { $global:DevbinTestStorageRoot }
+
+    BeforeEach {
+        $global:DevbinTestStorageRoot = New-TestDirectory
+        $binDir = Join-Path $global:DevbinTestStorageRoot "bin"
+        $dataDir = Join-Path $global:DevbinTestStorageRoot "data"
+        $logDir = Join-Path $global:DevbinTestStorageRoot "log"
+        foreach ($file in @("bin\sub\tool.exe", "data\settings", "log\old.log", "user\user.txt")) {
+            New-Item -ItemType File -Path (Join-Path $global:DevbinTestStorageRoot $file) -Force | Out-Null
+        }
+        # MAX_PATH (260 文字) を超えるパスを、.NET の API で作ります。
+        $newLongDirectory = {
+            param([string]$Parent)
+            $path = Join-Path $Parent (Join-Path ("d" * 100) (Join-Path ("e" * 100) ("f" * 100)))
+            if ($env:OS -eq "Windows_NT") { $path = "\\?\$path" }
+            [IO.Directory]::CreateDirectory($path) | Out-Null
+            [IO.File]::WriteAllText([IO.Path]::Combine($path, "long.txt"), "x")
+        }
+        $getError = {
+            param([scriptblock]$Script)
+            try { & $Script; return "" } catch { return $_.Exception.Message }
+        }
+    }
+    AfterEach {
+        Remove-DirectoryTree -Path $global:DevbinTestStorageRoot | Out-Null
+        Remove-Variable -Name DevbinTestStorageRoot -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It "260 文字を超えるパスがあっても、リンクがなければ止めず、data と log も削除できる" {
+        foreach ($directory in @($binDir, $dataDir, $logDir)) { & $newLongDirectory $directory }
+        & $getError { & (Get-Module Devbin) { param($Path) Assert-DevbinStorageTreeSafe -Path $Path } $binDir } | Should Be ""
+        & $getError { & (Get-Module Devbin) { Remove-DevbinUserStorage -RemoveData -RemoveLogs } } | Should Be ""
+        Test-Path -LiteralPath $dataDir | Should Be $false
+        @(Get-ChildItem -LiteralPath $logDir -Force).Count | Should Be 0
+    }
+
+    It "リンクがあれば、すべてのリンクの場所と、リンクだけを削除する方法を示して止まり、どこも削除しない" {
+        $links = @((Join-Path $binDir "node_modules\a"), (Join-Path $binDir "sub\b"))
+        foreach ($link in $links) { New-TestDirectoryLink -Path $link -Target (Join-Path $global:DevbinTestStorageRoot "user") }
+        $message = & $getError { & (Get-Module Devbin) { param($Path) Assert-DevbinStorageTreeSafe -Path $Path } $binDir }
+        foreach ($link in $links) { $message.Contains("rmdir `"$link`"") | Should Be $true }
+
+        New-TestDirectoryLink -Path (Join-Path $logDir "sub\link") -Target (Join-Path $global:DevbinTestStorageRoot "user")
+        & $getError { & (Get-Module Devbin) { Remove-DevbinUserStorage -RemoveData -RemoveLogs } } | Should Match "リンクがあります"
+        foreach ($file in @("data\settings", "log\old.log", "user\user.txt")) { Test-Path -LiteralPath (Join-Path $global:DevbinTestStorageRoot $file) | Should Be $true }
+    }
+
+    It "導入先のフォルダーか、その上位のフォルダーがリンクなら、そのリンクの場所を示して止まる" {
+        $realRoot = $global:DevbinTestStorageRoot
+        $outerDir = New-TestDirectory
+        try {
+            foreach ($link in @((Join-Path $outerDir "parent"), (Join-Path $outerDir "storage\bin"))) {
+                $isBin = (Split-Path $link -Leaf) -eq "bin"
+                New-TestDirectoryLink -Path $link -Target $(if ($isBin) { $binDir } else { $realRoot })
+                $global:DevbinTestStorageRoot = if ($isBin) { Split-Path $link -Parent } else { $link }
+                $message = & $getError { & (Get-Module Devbin) { Assert-DevbinStorageTreeSafe -Path (Join-Path (Get-DevbinUserStorageRoot) "bin") } }
+                $message.StartsWith("導入先のフォルダーか、その上位のフォルダーがリンクになっています: $link") | Should Be $true
+            }
+        } finally {
+            $global:DevbinTestStorageRoot = $realRoot
+            Remove-DirectoryTree -Path $outerDir | Out-Null
+        }
+        Test-Path -LiteralPath (Join-Path $binDir "sub\tool.exe") | Should Be $true
+    }
+
+    It "中を調べられないフォルダーがあれば、その場所を示して止まる" {
+        $denied = Join-Path $binDir "sub"
+        # Everyone (S-1-1-0) の一覧の取得を拒否します。
+        if ($env:OS -eq "Windows_NT") { & icacls.exe $denied /deny "*S-1-1-0:(RD)" | Out-Null } else { & chmod 000 $denied }
+        try {
+            $message = & $getError { & (Get-Module Devbin) { param($Path) Assert-DevbinStorageTreeSafe -Path $Path } $binDir }
+        } finally {
+            if ($env:OS -eq "Windows_NT") { & icacls.exe $denied /remove:d "*S-1-1-0" | Out-Null } else { & chmod 755 $denied }
+        }
+        $message.StartsWith("中を調べられないフォルダーがあります: $denied (") | Should Be $true
+    }
+}
+
+Describe "bin を削除できない場合の完全アンインストール" {
+
+    # 日本語と英語の例外の文です。文ではなく、InUseOrAccessDenied で案内を選びます。
+    $messages = @("パス 'node.exe' へのアクセスが拒否されました。", "Access to the path 'node.exe' is denied.")
+
+    Mock Test-DevbinProductRootAllowed -ModuleName Devbin { $true }
+    Mock Get-DevbinProductRoot -ModuleName Devbin { $global:DevbinTestProductRoot }
+    Mock Get-DevbinUserStorageRoot -ModuleName Devbin { $global:DevbinTestProductRoot }
+    Mock Remove-UserEnvVarsPointingToRoot -ModuleName Devbin { @() }
+    Mock Remove-UserPathEntriesPointingToRoot -ModuleName Devbin { }
+    Mock Remove-FontRegistrationsPointingToPath -ModuleName Devbin { }
+    Mock Remove-WindowsTerminalProfilesForRoot -ModuleName Devbin { }
+    Mock Unregister-VswhereInstanceIfPointingToRoot -ModuleName Devbin { }
+    Mock Unregister-VswhereInstance -ModuleName Devbin { }
+    Mock Sync-EnvironmentVariables -ModuleName Devbin { }
+    Mock Remove-DevbinUserStorage -ModuleName Devbin { }
+    Mock Write-Host -ModuleName Devbin { $global:DevbinTestOutput += "$Object`n" }
+
+    BeforeEach {
+        $global:DevbinTestOutput = ""
+        $global:DevbinTestProductRoot = New-TestDirectory
+        $binDir = Join-Path $global:DevbinTestProductRoot "bin"
+        New-Item -ItemType File -Path (Join-Path $binDir "tool\sub\tool.exe") -Force | Out-Null
+        Write-Manifest -InstallDir $binDir -Manifest (New-TestManifest -Components @{ tool = (New-TestManifestEntry -Files @("tool")) }) | Out-Null
+    }
+    AfterEach {
+        Remove-TestDirectory -Path $global:DevbinTestProductRoot
+        Remove-Variable -Name DevbinTestOutput, DevbinTestProductRoot, DevbinTestRemoval -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It "中のファイルを削除できなければ失敗とし、導入の記録を残し、削除できるようになればやり直せる" {
+        $lockedFile = Join-Path $binDir "tool\sub\tool.exe"
+        foreach ($uninstall in @({ (Invoke-ProductUninstall -InstallDir $binDir -Force).Status -eq "Success" }, { Invoke-CompleteUninstall -InstallDirectory $binDir })) {
+            $global:DevbinTestOutput = ""
+            $lock = $null
+            if ($env:OS -eq "Windows_NT") { $lock = [IO.File]::Open($lockedFile, "Open", "Read", "Read") } else { & chmod 555 (Split-Path $lockedFile) }
+            try {
+                & $uninstall | Should Be $false
+            } finally {
+                if ($lock) { $lock.Dispose() } else { & chmod 755 (Split-Path $lockedFile) }
+            }
+            $global:DevbinTestOutput | Should Match "使用中またはアクセスを拒否された"
+            (Read-Manifest -InstallDir $binDir).components.ContainsKey("tool") | Should Be $true
+        }
+
+        & { Invoke-CompleteUninstall -InstallDirectory $binDir } | Should Be $true
+        Test-Path -LiteralPath $binDir | Should Be $false
+    }
+
+    Context "案内と結果" {
+        Mock Remove-DirectoryTree -ModuleName Devbin { $global:DevbinTestRemoval }
+
+        It "例外の文の言語に関係なく、使用中の案内を出し、どの理由でも成功を返さない" {
+            foreach ($message in $messages) {
+                foreach ($denied in @($true, $false)) {
+                    $global:DevbinTestRemoval = [PSCustomObject]@{ Success = $false; ErrorMessage = $message; InUseOrAccessDenied = $denied }
+
+                    $global:DevbinTestOutput = ""
+                    (Invoke-ProductUninstall -InstallDir $binDir -Force).Status | Should Be "Failed"
+                    $global:DevbinTestOutput -match "使用中またはアクセスを拒否された" | Should Be $denied
+
+                    $global:DevbinTestOutput = ""
+                    Invoke-CompleteUninstall -InstallDirectory $binDir | Should Be $false
+                    $global:DevbinTestOutput -match "使用中またはアクセスを拒否された" | Should Be $denied
+                    $global:DevbinTestOutput.Contains($message) | Should Be $true
+                }
+            }
+        }
     }
 }

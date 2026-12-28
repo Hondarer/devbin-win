@@ -6,7 +6,8 @@ function Invoke-PipInstallStrategy {
         [string]$BinDir,
         [hashtable]$Config,
         [string]$PackagesDir = "",
-        [array]$Packages = @()
+        [array]$Packages = @(),
+        [hashtable]$Outcome = @{}
     )
 
     if ([string]::IsNullOrWhiteSpace($PackagesDir)) {
@@ -48,14 +49,15 @@ function Invoke-PipInstallStrategy {
 
         Write-Host "    Using offline installation with local wheel files..."
         $pipPackagesAbsPath = $pipPackagesDir
-        & $pythonExe -m pip install --no-warn-script-location `
-            --no-index --find-links=$pipPackagesAbsPath $packageSpec
+        $exitCode = Invoke-ExternalCommand -FilePath $pythonExe -ArgumentList @(
+            "-m", "pip", "install", "--no-warn-script-location", "--no-index", "--find-links=$pipPackagesAbsPath", $packageSpec)
 
-        if ($LASTEXITCODE -eq 0 -or $null -eq $LASTEXITCODE) {
+        if ($exitCode -eq 0) {
             Write-Host "    $($Config.Name) installation completed."
             return $true
         } else {
-            Write-Host "    Warning: pip install may have issues (exit code: $LASTEXITCODE)" -ForegroundColor Yellow
+            Write-Host "    Error: pip install failed (exit code: $exitCode)" -ForegroundColor Red
+            $Outcome.FailureMessage = "pip install が失敗しました (終了コード $exitCode)。原因を取り除いてから、もう一度適用してください"
             return $false
         }
     } catch {

@@ -13,8 +13,8 @@ $exePath = Join-Path $TargetPath "pwsh.exe"
 $icoPath = Join-Path $TargetPath "pwsh.ico"
 
 if (-not (Test-Path $exePath)) {
-    Write-Host "Warning: pwsh.exe not found: $exePath" -ForegroundColor Yellow
-    exit 0
+    Write-Host "Error: pwsh.exe not found: $exePath" -ForegroundColor Red
+    exit 1
 }
 
 Add-Type -AssemblyName System.Drawing
@@ -27,6 +27,7 @@ try {
     $icon.Save($stream)
     Write-Host "Icon extracted: $icoPath"
 } catch {
+    # アイコンがなくても PowerShell は使えるため、警告だけにします。
     Write-Host "Warning: Failed to extract icon: $($_.Exception.Message)" -ForegroundColor Yellow
 } finally {
     if ($stream) { $stream.Dispose() }

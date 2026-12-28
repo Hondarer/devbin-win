@@ -117,6 +117,9 @@ function Invoke-MenuLoop {
         Start-Sleep -Seconds 1
     }
 
+    # 理由は Initialize-ComponentManifest が表示しています。画面を描き直す前に読めるよう、少し待ちます。
+    if (-not $initialized.InterruptedResolved) { Start-Sleep -Seconds 5 }
+
     $state = Initialize-MenuState `
         -Packages $Packages `
         -Manifest $manifest `

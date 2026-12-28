@@ -130,20 +130,13 @@ function Invoke-CompleteUninstall {
                     Write-Host "Installation directory removed."
                 }
             } else {
-                # ファイルが他プロセスで使用中 (ビジー状態) であるかを検証
-                $isBusy = [string]$removeResult.ErrorMessage -match "(使用中|being used|in use|access.*denied|cannot access|プロセスで使用|別のプロセス)"
-
-                if ($isBusy) {
+                if ($removeResult.InUseOrAccessDenied) {
                     Write-Host ""
-                    Write-Host "Error: 使用中のファイルがあるため削除できません。" -ForegroundColor Red
+                    Write-Host "Error: 使用中またはアクセスを拒否されたファイルがあるため削除できません: $($removeResult.ErrorMessage)" -ForegroundColor Red
                     Write-Host "Please restart your PC and run this operation again." -ForegroundColor Yellow
                     Write-Host ""
-                    throw "Installation directory cleanup failed: Files are in use"
-                } else {
-                    if (-not $Silent) {
-                        Write-Host "Warning: Failed to remove installation directory: $($removeResult.ErrorMessage)" -ForegroundColor Yellow
-                    }
                 }
+                throw "Failed to remove installation directory: $($removeResult.ErrorMessage)"
             }
         } else {
             if (-not $Silent) {
@@ -234,7 +227,7 @@ function Invoke-ProductUninstall {
         $removedEnvNames += $envRemoved
     }
     Remove-UserPathEntriesPointingToRoot -Root $binDirectory
-    Remove-FontRegistrationsPointingToRoot -Root $binDirectory
+    Remove-FontRegistrationsPointingToPath -Path $binDirectory
     Remove-WindowsTerminalProfilesForRoot -Root $binDirectory
     Unregister-VswhereInstanceIfPointingToRoot -Root $binDirectory
 
@@ -247,10 +240,9 @@ function Invoke-ProductUninstall {
             Write-Host "bin フォルダーを削除しました。"
         } else {
             $dirFailed = $true
-            $isBusy = [string]$removeResult.ErrorMessage -match "(使用中|being used|in use|access.*denied|cannot access|プロセスで使用|別のプロセス)"
-            if ($isBusy) {
+            if ($removeResult.InUseOrAccessDenied) {
                 Write-Host ""
-                Write-Host "Error: Some files are currently in use and cannot be removed." -ForegroundColor Red
+                Write-Host "Error: bin フォルダーに、使用中またはアクセスを拒否されたファイルがあるため削除できません: $($removeResult.ErrorMessage)" -ForegroundColor Red
                 Write-Host ""
             } else {
                 Write-Host "Warning: bin フォルダーを削除できません: $($removeResult.ErrorMessage)" -ForegroundColor Yellow

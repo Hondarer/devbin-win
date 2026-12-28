@@ -15,7 +15,8 @@ function Invoke-JarWithWrapperExtract {
     $jarDestination = Join-Path $BinDir $jarFileName
 
     Write-Host "    JAR file: $(Split-Path $ArchiveFile -Leaf)"
-    Copy-Item -Path $ArchiveFile -Destination $jarDestination -Force
+    Register-ComponentPlacement -Paths @($jarDestination, (Join-Path $BinDir "$($Config.WrapperName)"))
+    Copy-ComponentFile -SourcePath $ArchiveFile -DestinationPath $jarDestination
     Write-Host "    Copied to bin directory as $jarFileName"
 
     # 起動用ラッパースクリプトを生成
@@ -61,7 +62,8 @@ function Invoke-SingleExecutableExtract {
         # ゾーン識別子の解除に失敗した場合も処理を継続
     }
 
-    Copy-Item -Path $ArchiveFile -Destination $exeDestination -Force
+    Register-ComponentPlacement -Paths @($exeDestination)
+    Copy-ComponentFile -SourcePath $ArchiveFile -DestinationPath $exeDestination
     Write-Host "    Copied $exeFileName to bin directory as $targetName"
 
     try {

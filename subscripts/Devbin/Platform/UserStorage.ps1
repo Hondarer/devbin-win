@@ -36,7 +36,7 @@ function Initialize-DevbinUserStorage {
     return (Get-DevbinUserStorageRoot)
 }
 
-# bin / data / log とその祖先・内部に再解析ポイントがある場合は削除を拒否します。
+# bin / data / log とその祖先・内部に再解析ポイントがある場合と、中を調べられないフォルダーがある場合は、削除を拒否します。
 function Assert-DevbinStorageTreeSafe {
     param([string]$Path)
     $fullPath = [IO.Path]::GetFullPath($Path).TrimEnd('\')
@@ -51,23 +51,38 @@ function Assert-DevbinStorageTreeSafe {
         if (Test-Path -LiteralPath $ancestor) {
             $item = Get-Item -LiteralPath $ancestor -Force -ErrorAction Stop
             if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                throw "Cleanup refuses reparse points: $ancestor"
+                throw ("導入先のフォルダーか、その上位のフォルダーがリンクになっています: $ancestor`n" +
+                    "リンクの先のファイルを誤って消さないよう、削除しません。リンクではないフォルダーに戻してから、もう一度実行してください。")
             }
         }
         $ancestor = Split-Path -Parent $ancestor
     }
     if (Test-Path -LiteralPath $fullPath) {
-        $pending = New-Object 'System.Collections.Generic.Stack[string]'
-        $pending.Push($fullPath)
-        while ($pending.Count -gt 0) {
-            foreach ($item in Get-ChildItem -LiteralPath $pending.Pop() -Force -ErrorAction Stop) {
-                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                    throw "Cleanup refuses reparse points: $($item.FullName)"
-                }
-                if ($item.PSIsContainer) { $pending.Push($item.FullName) }
+        try {
+            $entries = Get-DirectoryTreeEntries -Path $fullPath
+        } catch {
+            throw ("中を調べられないフォルダーがあります: $($_.Exception.Message)`n" +
+                "リンクがないことを確かめられないため、削除しません。フォルダーを使っているプログラムを終了するか、アクセス権を確かめてから、もう一度実行してください。")
+        }
+        $links = @(foreach ($entry in $entries) {
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                $linkPath = ConvertFrom-LongPath $entry.FullName
+                if ($entry -is [IO.DirectoryInfo]) { "  rmdir `"$linkPath`"" } else { "  $linkPath" }
             }
+        })
+        if ($links.Count -gt 0) {
+            throw ("フォルダーの中にリンクがあります。リンクの先のファイルを誤って消さないよう、削除しません。`n" +
+                "次のリンクを削除するか別の場所へ移してから、もう一度実行してください。rmdir の行は、コマンド プロンプトで実行すると、リンクだけを削除します。`n" +
+                ($links -join "`n"))
         }
     }
+}
+
+function Remove-DevbinStorageTree {
+    param([string]$Path)
+
+    $removal = Remove-DirectoryTree -Path $Path
+    if (-not $removal.Success) { throw "フォルダーを削除できません: $Path ($($removal.ErrorMessage))" }
 }
 
 function Remove-DevbinUserStorage {
@@ -83,10 +98,14 @@ function Remove-DevbinUserStorage {
             foreach ($item in Get-ChildItem -LiteralPath $target -Force -ErrorAction Stop) {
                 if ($script:DevbinOperationLogState.Started -and
                     $item.FullName -eq $script:DevbinOperationLogState.Path) { continue }
-                Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
+                if ($item.PSIsContainer) {
+                    Remove-DevbinStorageTree -Path $item.FullName
+                } else {
+                    Remove-Item -LiteralPath $item.FullName -Force -ErrorAction Stop
+                }
             }
         } else {
-            Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop
+            Remove-DevbinStorageTree -Path $target
         }
     }
 }

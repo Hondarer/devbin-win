@@ -28,21 +28,45 @@ function Get-DisabledStatusDisplay {
     return @{ Label = "External"; Color = [ConsoleColor]::DarkGray }
 }
 
-# 日本語の体系名を画面セル幅で切り詰め、折り返しを防ぎます。
-function Get-MenuHeadingText {
-    param([string]$Name, [int]$Width)
+# 日本語を含む文字列を画面セル幅で切り詰め、残りの幅を Fill で埋めます。折り返しを防ぐために使います。
+function Get-MenuCellText {
+    param([string]$Text, [int]$Width, [string]$Fill = " ")
 
     if ($Width -le 0) { return "" }
-    $text = " --- $Name "
     $line = ""
     $cells = 0
-    foreach ($character in $text.ToCharArray()) {
+    foreach ($character in $Text.ToCharArray()) {
         $characterWidth = if ($character -match '[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF01-\uFF60\uFFE0-\uFFE6]') { 2 } else { 1 }
         if ($cells + $characterWidth -gt $Width) { break }
         $line += $character
         $cells += $characterWidth
     }
-    return $line + ('-' * ($Width - $cells))
+    return $line + ($Fill * ($Width - $cells))
+}
+
+# 体系の区切りの文字列を、画面セル幅に合わせて生成します。
+function Get-MenuHeadingText {
+    param([string]$Name, [int]$Width)
+
+    return (Get-MenuCellText -Text " --- $Name " -Width $Width -Fill "-")
+}
+
+# 一覧に表示していない部品の変更を知らせる文字列を返します (変更がない場合は "")。
+# 表示しない部品だけに変更がある場合、一覧の状態はすべて Installed になり、変更に気付けないためです。
+function Get-UnlistedChangeNotice {
+    param([hashtable]$State)
+
+    $count = Get-UnlistedComponentChangeCount `
+        -Packages $State.Packages `
+        -Items @(Get-MenuItemList -State $State) `
+        -Checked $State.Checked `
+        -Reinstall $State.Reinstall `
+        -Statuses $State.Statuses `
+        -Manifest $State.Manifest `
+        -InstallDir $State.InstallDir `
+        -PackagesDir $State.PackagesDir
+    if ($count -eq 0) { return "" }
+    return " 表示していない部品に $count 件の変更があります。Enter で確認できます。"
 }
 
 # コンポーネント行または体系の区切りを 1 行描画します。
@@ -74,7 +98,8 @@ function Render-MenuLine {
     }
 
     $prefix    = if ($IsCursor) { ">" } else { " " }
-    $checkbox  = if ($IsDisabled -and -not $IsChecked) { "[-]" } elseif ($IsReinstall) { "[R]" } elseif ($IsChecked) { "[X]" } else { "[ ]" }
+    $isLocked  = Test-MenuItemLocked -IsDisabled $IsDisabled -DisableReason $DisableReason -Status $Status
+    $checkbox  = if ($isLocked -and -not $IsChecked) { "[-]" } elseif ($IsReinstall) { "[R]" } elseif ($IsChecked) { "[X]" } else { "[ ]" }
     $statusDisp = Get-StatusDisplay -Status $Status
     if ($IsDisabled -and $Status -eq "NotInstalled") {
         $statusDisp = Get-DisabledStatusDisplay -Reason $DisableReason
@@ -94,7 +119,7 @@ function Render-MenuLine {
     if ($IsCursor) {
         [Console]::ForegroundColor = [ConsoleColor]::White
         [Console]::BackgroundColor = [ConsoleColor]::DarkBlue
-    } elseif ($IsDisabled -and -not $IsChecked) {
+    } elseif ($isLocked -and -not $IsChecked) {
         [Console]::ForegroundColor = [ConsoleColor]::DarkGray
         [Console]::BackgroundColor = [ConsoleColor]::Black
     } else {
@@ -117,9 +142,9 @@ function Render-Footer {
     [Console]::SetCursorPosition(0, $footerStart)
     [Console]::Write((" [X] Selected Installed  [R] Reinstall / Update  [ ] Not Selected  [-] External / Unavailable").PadRight($width))
 
-    # 空行
+    # 表示していない部品の変更の案内 (変更がなければ空行)
     [Console]::SetCursorPosition(0, $footerStart + 1)
-    [Console]::Write(" ".PadRight($width))
+    [Console]::Write((Get-MenuCellText -Text (Get-UnlistedChangeNotice -State $State) -Width $width))
 
     # キーバインド + 選択数
     [Console]::SetCursorPosition(0, $footerStart + 2)

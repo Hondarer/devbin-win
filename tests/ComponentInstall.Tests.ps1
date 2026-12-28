@@ -92,9 +92,9 @@ Describe "Get-ComponentRootDirectories" {
     }
 }
 
-Describe "Remove-ComponentCleanupFiles" {
+Describe "Get-ComponentCleanupFiles" {
 
-    It "CleanupPatterns に一致するファイルだけを削除する" {
+    It "CleanupPatterns に一致するファイルだけを返す" {
         $installDir = New-TestDirectory
         try {
             foreach ($name in @("app.exe", "app.exe.old-1-2", "app.exe.old-3-4", "other.exe")) {
@@ -103,24 +103,22 @@ Describe "Remove-ComponentCleanupFiles" {
             $pkg = New-TestPackage -ShortName "app" -Extra @{ CleanupPatterns = @("app.exe.old-*") }
             $manifest = New-TestManifest -Components @{ app = (New-TestManifestEntry -Files @("app.exe")) }
 
-            Remove-ComponentCleanupFiles -ShortName "app" -PackageConfig $pkg -InstallDir $installDir -Manifest $manifest | Out-Null
+            $files = @(Get-ComponentCleanupFiles -ShortName "app" -PackageConfig $pkg -InstallDir $installDir -Manifest $manifest)
 
-            @(Get-ChildItem -LiteralPath $installDir -Name | Sort-Object) -join "," | Should Be "app.exe,other.exe"
+            ($files | Join-SortedText) | Should Be "app.exe.old-1-2,app.exe.old-3-4"
         } finally {
             Remove-TestDirectory -Path $installDir
         }
     }
 
-    It "他コンポーネントが記録しているファイルは削除しない" {
+    It "他コンポーネントが記録しているファイルは返さない" {
         $installDir = New-TestDirectory
         try {
             New-Item -ItemType File -Path (Join-Path $installDir "app.exe.old-1-2") -Force | Out-Null
             $pkg = New-TestPackage -ShortName "app" -Extra @{ CleanupPatterns = @("app.exe.old-*") }
             $manifest = New-TestManifest -Components @{ other = (New-TestManifestEntry -Files @("app.exe.old-1-2")) }
 
-            Remove-ComponentCleanupFiles -ShortName "app" -PackageConfig $pkg -InstallDir $installDir -Manifest $manifest | Out-Null
-
-            Test-Path (Join-Path $installDir "app.exe.old-1-2") | Should Be $true
+            @(Get-ComponentCleanupFiles -ShortName "app" -PackageConfig $pkg -InstallDir $installDir -Manifest $manifest).Count | Should Be 0
         } finally {
             Remove-TestDirectory -Path $installDir
         }
@@ -139,6 +137,65 @@ Describe "Remove-ComponentCleanupFiles" {
             @(Get-ChildItem -LiteralPath $installDir).Count | Should Be 0
         } finally {
             Remove-TestDirectory -Path $installDir
+        }
+    }
+}
+
+Describe "Test-FileInUse" {
+
+    It "共有違反だけを使用中とし、包まれた例外もたどる" {
+        InModuleScope Devbin {
+            # ERROR_SHARING_VIOLATION (32)、ERROR_LOCK_VIOLATION (33)、ERROR_ACCESS_DENIED (5) の HRESULT
+            $sharing = New-Object System.IO.IOException("使用中", 0x80070020)
+            Test-SharingViolation -Exception $sharing | Should Be $true
+            Test-SharingViolation -Exception (New-Object System.InvalidOperationException("包んだ例外", $sharing)) | Should Be $true
+            Test-SharingViolation -Exception (New-Object System.IO.IOException("ロック", 0x80070021)) | Should Be $false
+            Test-SharingViolation -Exception (New-Object System.UnauthorizedAccessException("拒否")) | Should Be $false
+        }
+    }
+
+    It "アクセス拒否を含める判定は、例外の文の言語に関係なく、種類と HRESULT で行う" {
+        InModuleScope Devbin {
+            $messages = @("パス 'C:\bin\node.exe' へのアクセスが拒否されました。", "Access to the path 'C:\bin\node.exe' is denied.", "?")
+            foreach ($message in $messages) {
+                $denied = New-Object System.UnauthorizedAccessException($message)
+                $expected = [ordered]@{
+                    "exe"     = $denied
+                    "wrapped" = (New-Object System.InvalidOperationException("包んだ例外", $denied))
+                    "sharing" = (New-Object System.IO.IOException($message, 0x80070020))
+                    # Directory.Delete がアクセス拒否で返す例外 (COR_E_IO)
+                    "folder"  = (New-Object System.IO.IOException($message))
+                }
+                foreach ($name in $expected.Keys) {
+                    "$name $(Test-SharingViolation -Exception $expected[$name] -IncludeAccessDenied)" | Should Be "$name True"
+                }
+                # ERROR_DIR_NOT_EMPTY (145)
+                Test-SharingViolation -Exception (New-Object System.IO.IOException($message, 0x80070091)) -IncludeAccessDenied | Should Be $false
+                Test-SharingViolation -Exception (New-Object System.InvalidOperationException($message)) -IncludeAccessDenied | Should Be $false
+            }
+        }
+    }
+
+    It "使用中でないファイル、読み取り専用のファイル、ないファイルは使用中とせず、中身と日時を変えない" {
+        InModuleScope Devbin {
+            . (Join-Path $env:DEVBIN_TESTS_DIR "TestHelpers.ps1")
+            $dir = New-TestDirectory
+            try {
+                $path = Join-Path $dir "[.exe"
+                [System.IO.File]::WriteAllText($path, "content")
+                $timestamp = [DateTime]::SpecifyKind([DateTime]"2020-01-02T03:04:05", "Utc")
+                [System.IO.File]::SetLastWriteTimeUtc($path, $timestamp)
+                Test-FileInUse -Path $path | Should Be $false
+                [System.IO.File]::ReadAllText($path) | Should Be "content"
+                [System.IO.File]::GetLastWriteTimeUtc($path) | Should Be $timestamp
+
+                [System.IO.File]::SetAttributes($path, [System.IO.FileAttributes]::ReadOnly)
+                Test-FileInUse -Path $path | Should Be $false
+                [System.IO.File]::SetAttributes($path, [System.IO.FileAttributes]::Normal)
+                Test-FileInUse -Path (Join-Path $dir "missing.exe") | Should Be $false
+            } finally {
+                Remove-TestDirectory -Path $dir
+            }
         }
     }
 }
@@ -253,6 +310,594 @@ Describe "Remove-ComponentInstalledFiles のルート ディレクトリの片�
             (Test-Path (Join-Path $installDir "graphviz")) | Should Be $false
         } finally {
             Remove-TestDirectory -Path $installDir
+        }
+    }
+}
+
+Describe "bin に利用者のファイルやリンクがある場合の更新と削除" {
+
+    function New-TestUserFixture {
+        $root = New-TestDirectory
+        $installDir = Join-Path $root "bin"
+        New-Item -ItemType Directory -Path $installDir, (Join-Path $root "packages"), (Join-Path $root "project") -Force | Out-Null
+        New-Item -ItemType File -Path (Join-Path $root "project\user.js") | Out-Null
+        return @{ Root = $root; InstallDir = $installDir; ScriptDir = (Join-Path $root "subscripts") }
+    }
+
+    function New-TestFiles {
+        param([string]$Directory, [string[]]$Names)
+        foreach ($name in $Names) { New-Item -ItemType File -Path (Join-Path $Directory $name) -Force | Out-Null }
+    }
+
+    function Get-TestFileList {
+        param([string]$Path)
+        return ((Get-DirectorySnapshot -InstallDir $Path).Keys | ForEach-Object { $_ -replace '/', '\' } | Join-SortedText)
+    }
+
+    # 配置を bin の直下から cmake フォルダーへ変えた部品です。
+    function New-TestCMakePackage {
+        param([string]$Version)
+        return (New-TestPackage -ShortName "cmake" -Version $Version -PathDirs @("cmake\bin") -DetectFiles @("cmake\bin\cmake.exe") -Extra @{
+            ExtractStrategy = "SubdirectoryToTarget"; ExtractPath = ""; TargetDirectory = "cmake"; ArchivePattern = "^cmake-$Version\.zip$"
+        })
+    }
+
+    Mock Sync-ComponentManagerPath -ModuleName Devbin { }
+
+    It "旧配置からの更新で、利用者のフォルダーのファイルを残し、古いファイルを消す。次の更新と削除でも残す" {
+        $fixture = New-TestUserFixture
+        try {
+            $installDir = $fixture.InstallDir
+            New-TestFiles -Directory $installDir -Names @("cmake.exe", "ctest.exe", "cmake\my\toolchain.cmake")
+            New-TestArchive -Path (Join-Path $fixture.Root "packages\cmake-2.0.0.zip") -Entries @("cmake-2\bin\cmake.exe", "cmake-2\share\old.cmake")
+            New-TestArchive -Path (Join-Path $fixture.Root "packages\cmake-3.0.0.zip") -Entries @("cmake-3\bin\cmake.exe", "cmake-3\share\new.cmake")
+            $manifest = New-TestManifest -Components @{ cmake = (New-TestManifestEntry -Files @("cmake.exe", "ctest.exe")) }
+            $common = @{ ShortName = "cmake"; InstallDir = $installDir; ScriptDir = $fixture.ScriptDir; Manifest = $manifest }
+
+            Update-Component @common -Packages @((New-TestCMakePackage -Version "2.0.0")) | Should Be $true
+            Get-TestFileList -Path $installDir | Should Be "cmake\bin\cmake.exe,cmake\my\toolchain.cmake,cmake\share\old.cmake"
+
+            Update-Component @common -Packages @((New-TestCMakePackage -Version "3.0.0")) | Should Be $true
+            Get-TestFileList -Path $installDir | Should Be "cmake\bin\cmake.exe,cmake\my\toolchain.cmake,cmake\share\new.cmake"
+
+            Uninstall-Component @common -Packages @((New-TestCMakePackage -Version "3.0.0")) -Force | Should Be $true
+            Get-TestFileList -Path $installDir | Should Be "cmake\my\toolchain.cmake"
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "利用者のファイルがなければ、フォルダーを記録し、後から増えたファイルもフォルダーごと消す" {
+        $fixture = New-TestUserFixture
+        try {
+            New-TestArchive -Path (Join-Path $fixture.Root "packages\cmake-2.0.0.zip") -Entries @("cmake-2\bin\cmake.exe", "cmake-2\share\old.cmake")
+            $manifest = New-TestManifest
+            $common = @{ ShortName = "cmake"; Packages = @((New-TestCMakePackage -Version "2.0.0")); InstallDir = $fixture.InstallDir; ScriptDir = $fixture.ScriptDir; Manifest = $manifest }
+            Install-Component @common | Should Be $true
+            ($manifest.components["cmake"].files -join ",") | Should Be "cmake"
+
+            New-TestFiles -Directory $fixture.InstallDir -Names @("cmake\cache.txt")
+            Uninstall-Component @common -Force | Should Be $true
+            Test-Path (Join-Path $fixture.InstallDir "cmake") | Should Be $false
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "導入の前からあった同じ名前の検出用のファイルも記録し、アンインストールで残さない" {
+        $fixture = New-TestUserFixture
+        try {
+            New-TestFiles -Directory $fixture.InstallDir -Names @("cmake\bin\cmake.exe", "cmake\user.txt")
+            New-TestArchive -Path (Join-Path $fixture.Root "packages\cmake-2.0.0.zip") -Entries @("cmake-2\bin\cmake.exe", "cmake-2\share\old.cmake")
+            $common = @{ ShortName = "cmake"; Packages = @((New-TestCMakePackage -Version "2.0.0")); InstallDir = $fixture.InstallDir; ScriptDir = $fixture.ScriptDir; Manifest = (New-TestManifest) }
+            Install-Component @common | Should Be $true
+            Uninstall-Component @common -Force | Should Be $true
+            Get-TestFileList -Path $fixture.InstallDir | Should Be "cmake\user.txt"
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "ファイルの記録がない部品は、検出用のファイルか記録の PathDirs があるフォルダーだけを、その部品のものとする" {
+        $fixture = New-TestUserFixture
+        try {
+            New-TestFiles -Directory $fixture.InstallDir -Names @("cmake\my\toolchain.cmake")
+            foreach ($targetDirectory in @("cmake", "")) {
+                $pkg = New-TestCMakePackage -Version "2.0.0"
+                if (-not $targetDirectory) { $pkg.Remove("TargetDirectory") }
+                $invoke = {
+                    param([string[]]$PathDirs)
+                    $parameters = @{ ShortName = "cmake"; PackageConfig = $pkg; InstallDir = $fixture.InstallDir; Manifest = (New-TestManifest); PathDirs = $PathDirs }
+                    return (@(& (Get-Module Devbin) { param($p) Get-ComponentRemovalTargets @p } $parameters | ForEach-Object { $_.Name }) -join ",")
+                }
+                & $invoke @() | Should Be ""
+                & $invoke @("tools") | Should Be ""
+                & $invoke @("cmake\bin") | Should Be "cmake"
+            }
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    foreach ($action in @("再インストール", "アンインストール")) {
+        It "npm link で作ったリンクだけが残る node_modules と、リンクの先のファイルを残す ($action)" {
+            $fixture = New-TestUserFixture
+            try {
+                $installDir = $fixture.InstallDir
+                New-TestFiles -Directory $installDir -Names @("node.exe", "node_modules\npm\a.js")
+                $link = Join-Path $installDir "node_modules\project"
+                New-TestDirectoryLink -Path $link -Target (Join-Path $fixture.Root "project")
+                New-TestArchive -Path (Join-Path $fixture.Root "packages\nodejs-1.zip") -Entries @("nodejs-1\node.exe", "nodejs-1\node_modules\npm\b.js")
+                $common = @{
+                    ShortName = "nodejs"; Packages = @((New-TestPackage -ShortName "nodejs" -DetectFiles @("node.exe"))); InstallDir = $installDir; ScriptDir = $fixture.ScriptDir
+                    Manifest = (New-TestManifest -Components @{ nodejs = (New-TestManifestEntry -Files @("node.exe", "node_modules\npm\a.js")) })
+                }
+                if ($action -eq "再インストール") {
+                    Update-Component @common | Should Be $true
+                    ($common.Manifest.components["nodejs"].files | ForEach-Object { $_ -replace '/', '\' } | Join-SortedText) | Should Be "node.exe,node_modules\npm\b.js"
+                } else {
+                    Uninstall-Component @common -Force | Should Be $true
+                }
+                Test-Path -LiteralPath (Join-Path $link "user.js") | Should Be $true
+            } finally {
+                Remove-TestDirectory -Path $fixture.Root
+            }
+        }
+    }
+
+    It "記録したフォルダー自体がリンクなら、リンクだけを取り除く" {
+        $fixture = New-TestUserFixture
+        try {
+            $link = Join-Path $fixture.InstallDir "tool"
+            New-TestDirectoryLink -Path $link -Target (Join-Path $fixture.Root "project")
+            $pkg = New-TestPackage -ShortName "tool" -DetectFiles @("tool\user.js") -Extra @{ TargetDirectory = "tool" }
+            Remove-ComponentInstalledFiles -ShortName "tool" -PackageConfig $pkg -InstallDir $fixture.InstallDir -Manifest (New-TestManifest) `
+                -Files @("tool") | Should Be $true
+            Test-Path -LiteralPath $link | Should Be $false
+            Test-Path -LiteralPath (Join-Path $fixture.Root "project\user.js") | Should Be $true
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "npm を使わずにパッケージを削除する場合も、リンクの先のファイルを残す" {
+        $fixture = New-TestUserFixture
+        try {
+            $link = Join-Path $fixture.InstallDir "node_modules\project"
+            New-TestDirectoryLink -Path $link -Target (Join-Path $fixture.Root "project")
+            $global:DevbinTestBinDir = $fixture.InstallDir
+            InModuleScope DevbinNpm { Remove-NpmGlobalPackageFiles -BinDir $global:DevbinTestBinDir -PackageName "project" }
+            Test-Path -LiteralPath $link | Should Be $false
+            Test-Path -LiteralPath (Join-Path $fixture.Root "project\user.js") | Should Be $true
+        } finally {
+            Remove-Variable -Name DevbinTestBinDir -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "bin の中のフォルダーを、リンクを考えない Remove-Item -Recurse で削除しない" {
+        # 一時フォルダー、packages の中のキャッシュ、bin の外の vswhere の登録だけに使います。
+        $allowed = @("ArchiveExtraction.ps1", "InstallerStrategy.ps1", "NpmCacheBuild.ps1", "NpmGlobalPackages.ps1", "PipCache.ps1", "TempDirectory.ps1", "Vswhere.ps1", "python-setup.ps1")
+        $hits = @(Get-ChildItem (Get-DevbinSubscriptsDir) -Recurse -File -Include *.ps1, *.psm1 | ForEach-Object {
+            Select-String -LiteralPath $_.FullName -Pattern 'Remove-Item\b.*-Recurse' |
+                Where-Object { $allowed -notcontains $_.Filename -or $_.Line -match '\$(targetPath|packageDirectory|InstallDir|BinDir)\b' } |
+                ForEach-Object { "$($_.Filename):$($_.LineNumber)" }
+        })
+        ($hits -join ",") | Should Be ""
+    }
+}
+
+Describe "部品のファイルの場所が、bin の中のリンクの先になる場合" {
+
+    # リンクの種類。Windows のシンボリック リンクは、作成に権限が要るため、作成できる場合だけ確かめます。
+    $linkTypes = @("SymbolicLink")
+    if ($env:OS -eq "Windows_NT") {
+        $linkTypes = @("Junction")
+        $probeRoot = New-TestDirectory
+        try {
+            New-Item -ItemType SymbolicLink -Path (Join-Path $probeRoot "link") -Value $probeRoot -ErrorAction Stop | Out-Null
+            $linkTypes += "SymbolicLink"
+        } catch {
+            Write-Verbose "シンボリック リンクを作成できないため、ジャンクションだけを確かめます: $($_.Exception.Message)"
+        } finally {
+            if (Test-Path -LiteralPath (Join-Path $probeRoot "link")) { [System.IO.Directory]::Delete((Join-Path $probeRoot "link")) }
+            Remove-TestDirectory -Path $probeRoot
+        }
+    }
+
+    # 部品 tool の配布物と、利用者のフォルダー project を用意します。利用者のファイルは、部品のファイルと同じ名前で、中身だけが違います。
+    function New-TestLinkFixture {
+        param([hashtable]$Extra = @{}, [string[]]$DetectFiles = @("tool.exe"), [string[]]$Entries, [string[]]$RecordedFiles = @())
+
+        $root = New-TestDirectory
+        $installDir = Join-Path $root "bin"
+        New-Item -ItemType Directory -Path $installDir, (Join-Path $root "packages") -Force | Out-Null
+        foreach ($name in @("a.txt", "bin\tool.exe", "tool.exe", "a.js")) {
+            New-Item -ItemType File -Path (Join-Path $root "project\$name") -Value "user" -Force | Out-Null
+        }
+        New-TestArchive -Path (Join-Path $root "packages\tool-1.zip") -Entries $Entries
+        New-Item -ItemType File -Path (Join-Path $root "subscripts\config\templates\setup.ps1") -Value "exit 1" -Force | Out-Null
+        $manifest = New-TestManifest -Components $(if ($RecordedFiles.Count -gt 0) { @{ tool = (New-TestManifestEntry -Files $RecordedFiles) } } else { @{} })
+        Write-Manifest -InstallDir $installDir -Manifest $manifest | Out-Null
+        return @{
+            Root = $root; InstallDir = $installDir; Manifest = $manifest
+            Packages = @((New-TestPackage -ShortName "tool" -DetectFiles $DetectFiles -Extra $Extra))
+        }
+    }
+
+    function New-TestLink {
+        param([hashtable]$Fixture, [string]$Name, [string]$LinkType)
+        $path = Join-Path $Fixture.InstallDir $Name
+        New-Item -ItemType Directory -Path (Split-Path $path -Parent) -Force | Out-Null
+        New-Item -ItemType $LinkType -Path $path -Value (Join-Path $Fixture.Root "project") | Out-Null
+    }
+
+    function Invoke-TestLinkPlan {
+        param([hashtable]$Fixture, [string]$Action, [string]$InstallDir = $Fixture.InstallDir)
+        $plan = [PSCustomObject]@{ Success = $true; Errors = @(); IsEmpty = $false; Retire = @(); Install = @(); Reinstall = @(); Uninstall = @(); Forget = @() }
+        $plan.$Action = @([PSCustomObject]@{ Action = $Action; ShortName = "tool"; Name = "Tool"; IsLegacy = $false })
+        $packages = @(if ($Action -ne "Retire") { $Fixture.Packages })
+        return Invoke-ComponentChangePlan -Plan $plan -Packages $packages -InstallDir $InstallDir -ScriptDir (Join-Path $Fixture.Root "subscripts") -Manifest $Fixture.Manifest
+    }
+
+    function Get-TestLinkResult {
+        param([PSCustomObject]$Outcome)
+        return "$([bool]$Outcome.NotStarted):" + ((@($Outcome.LinkedPaths | Where-Object { $_ } | ForEach-Object { "$($_.Name)=$($_.Item -replace '/', '\')" }) + @($Outcome.Results | ForEach-Object { $_.Status })) -join ",")
+    }
+
+    function Get-TestTreeText {
+        param([string]$Path)
+        return (@(Get-ChildItem -LiteralPath $Path -Recurse -File -Force | Sort-Object FullName | ForEach-Object { "$($_.FullName)=$(Get-Content -LiteralPath $_.FullName -Raw)" }) -join "`n")
+    }
+
+    Mock Sync-ComponentManagerPath -ModuleName Devbin { }
+
+    $standardEntries = @("tool-1\tool.exe", "tool-1\share\a.txt")
+    $nodeEntries = @("tool-1\tool.exe", "tool-1\node_modules\npm\a.js")
+    $directoryPackage = @{ ExtractStrategy = "SubdirectoryToTarget"; ExtractPath = ""; TargetDirectory = "tool" }
+    $directoryEntries = @("tool-1\bin\tool.exe", "tool-1\a.txt")
+    $cases = @(
+        @{ Name = "記録したファイルの途中"; Link = "share"; Actions = @("Reinstall", "Uninstall", "Retire"); Fixture = @{ Entries = $standardEntries; RecordedFiles = @("tool.exe", "share\a.txt") } }
+        @{ Name = "導入後の設定が失敗する部品"; Link = "share"; Actions = @("Reinstall"); Fixture = @{ Entries = $standardEntries; RecordedFiles = @("tool.exe", "share\a.txt"); Extra = @{ PostSetupScript = "setup.ps1" } } }
+        @{ Name = "これから置くファイルの途中"; Link = "share"; Actions = @("Install"); Fixture = @{ Entries = $standardEntries } }
+        @{ Name = "新しい版だけが置くファイルの途中"; Link = "share"; Actions = @("Reinstall"); Fixture = @{ Entries = $standardEntries; RecordedFiles = @("tool.exe") } }
+        @{ Name = "部品のフォルダー"; Link = "tool"; Actions = @("Install"); Fixture = @{ Entries = $directoryEntries; Extra = $directoryPackage; DetectFiles = @("tool\bin\tool.exe") } }
+        @{ Name = "部品のフォルダーの中で、記録したファイルの途中"; Link = "tool\bin"; Actions = @("Reinstall", "Uninstall"); Fixture = @{ Entries = $directoryEntries; Extra = $directoryPackage; DetectFiles = @("tool\bin\tool.exe"); RecordedFiles = @("tool\bin\tool.exe", "tool\a.txt") } }
+        @{ Name = "node_modules のパッケージ"; Link = "node_modules\npm"; Actions = @("Reinstall", "Uninstall"); Fixture = @{ Entries = $nodeEntries; RecordedFiles = @("tool.exe", "node_modules\npm\a.js") } }
+        @{ Name = "まだ記録のない node_modules のパッケージ"; Link = "node_modules\npm"; Actions = @("Install"); Fixture = @{ Entries = $nodeEntries } }
+    )
+
+    foreach ($linkType in $linkTypes) {
+        foreach ($case in $cases) {
+            foreach ($action in $case.Actions) {
+                It "リンクの場所と先を示し、何も変えない ($($case.Name)、$action、$linkType)" {
+                    $fixtureParameters = $case.Fixture
+                    $fixture = New-TestLinkFixture @fixtureParameters
+                    try {
+                        New-TestLink -Fixture $fixture -Name $case.Link -LinkType $linkType
+                        if ($action -ne "Install") { New-Item -ItemType File -Path (Join-Path $fixture.InstallDir "tool.exe") -Value "old" | Out-Null }
+                        $before = Get-TestTreeText -Path $fixture.Root
+
+                        $outcome = Invoke-TestLinkPlan -Fixture $fixture -Action $action
+
+                        Get-TestLinkResult -Outcome $outcome | Should Be "True:Tool=$($case.Link)"
+                        $outcome.LinkedPaths[0].Target.TrimEnd('\', '/') | Should Be (Join-Path $fixture.Root "project")
+                        Get-TestTreeText -Path $fixture.Root | Should Be $before
+                        Test-Path -LiteralPath (Join-Path $fixture.InstallDir $case.Link) | Should Be $true
+                    } finally {
+                        Remove-TestDirectory -Path $fixture.Root
+                    }
+                }
+            }
+        }
+
+        It "記録したフォルダー自体か、その中がリンクなら、リンクだけを取り除き、同じ場所の新しいフォルダーへ置く ($linkType)" {
+            foreach ($link in @("tool", "tool\bin")) {
+                $fixture = New-TestLinkFixture -Entries $directoryEntries -Extra $directoryPackage -DetectFiles @("tool\bin\tool.exe") -RecordedFiles @("tool")
+                try {
+                    New-TestLink -Fixture $fixture -Name $link -LinkType $linkType
+                    $before = Get-TestTreeText -Path (Join-Path $fixture.Root "project")
+                    Get-TestLinkResult -Outcome (Invoke-TestLinkPlan -Fixture $fixture -Action "Reinstall") | Should Be "False:Reinstalled"
+                    Get-TestTreeText -Path (Join-Path $fixture.Root "project") | Should Be $before
+                    ((Get-Item -LiteralPath (Join-Path $fixture.InstallDir $link) -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0 | Should Be $true
+                    Get-Content -LiteralPath (Join-Path $fixture.InstallDir "tool\bin\tool.exe") | Should Not Be "user"
+
+                    Get-TestLinkResult -Outcome (Invoke-TestLinkPlan -Fixture $fixture -Action "Uninstall") | Should Be "False:Uninstalled"
+                    Get-TestTreeText -Path (Join-Path $fixture.Root "project") | Should Be $before
+                } finally {
+                    Remove-TestDirectory -Path $fixture.Root
+                }
+            }
+        }
+
+        It "部品のファイルと重ならないリンクと、bin 自体のリンクは、操作を妨げない ($linkType)" {
+            $fixture = New-TestLinkFixture -Entries $nodeEntries
+            try {
+                New-TestLink -Fixture $fixture -Name "node_modules\project" -LinkType $linkType
+                $linkedInstallDir = Join-Path $fixture.Root "linked\bin"
+                New-Item -ItemType Directory -Path (Split-Path $linkedInstallDir -Parent) | Out-Null
+                New-Item -ItemType $linkType -Path $linkedInstallDir -Value $fixture.InstallDir | Out-Null
+                $before = Get-TestTreeText -Path (Join-Path $fixture.Root "project")
+                foreach ($step in @("Install=Installed", "Reinstall=Reinstalled", "Uninstall=Uninstalled")) {
+                    $action, $status = $step -split "="
+                    Get-TestLinkResult -Outcome (Invoke-TestLinkPlan -Fixture $fixture -Action $action -InstallDir $linkedInstallDir) | Should Be "False:$status"
+                    Test-Path -LiteralPath (Join-Path $fixture.InstallDir "node_modules\npm\a.js") | Should Be ($action -ne "Uninstall")
+                }
+                Get-TestTreeText -Path (Join-Path $fixture.Root "project") | Should Be $before
+                Test-Path -LiteralPath (Join-Path $fixture.InstallDir "node_modules\project\a.js") | Should Be $true
+            } finally {
+                Remove-TestDirectory -Path $fixture.Root
+            }
+        }
+    }
+
+    if ($linkTypes -contains "SymbolicLink") {
+        It "置くファイル自体がリンクの場合も、リンクの先のファイルを書き換えない" {
+            $fixture = New-TestLinkFixture -Entries $standardEntries -DetectFiles @("other.exe")
+            try {
+                New-Item -ItemType SymbolicLink -Path (Join-Path $fixture.InstallDir "tool.exe") -Value (Join-Path $fixture.Root "project\tool.exe") | Out-Null
+                $before = Get-TestTreeText -Path $fixture.Root
+                Get-TestLinkResult -Outcome (Invoke-TestLinkPlan -Fixture $fixture -Action "Install") | Should Be "True:Tool=tool.exe"
+                Get-TestTreeText -Path $fixture.Root | Should Be $before
+            } finally {
+                Remove-TestDirectory -Path $fixture.Root
+            }
+        }
+    }
+
+    It "リンクがなければ、配布物の中を調べない" {
+        $fixture = New-TestLinkFixture -Entries $standardEntries
+        try {
+            Mock Get-ArchivePlacementPaths -ModuleName Devbin { throw "リンクがないため、調べてはいけません" }
+            Get-TestLinkResult -Outcome (Invoke-TestLinkPlan -Fixture $fixture -Action "Install") | Should Be "False:Installed"
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    Context "始める前に、置くファイルが分からない場合" {
+        Mock Get-ArchivePlacementPaths -ModuleName Devbin { }
+
+        It "ファイルを置く直前に確かめ、リンクの先へ書き込まず、その部品の失敗とする" {
+            foreach ($link in @("share", "node_modules\npm")) {
+                $fixture = New-TestLinkFixture -Entries @($standardEntries + $nodeEntries | Select-Object -Unique)
+                try {
+                    New-TestDirectoryLink -Path (Join-Path $fixture.InstallDir $link) -Target (Join-Path $fixture.Root "project")
+                    $before = Get-TestTreeText -Path (Join-Path $fixture.Root "project")
+
+                    $outcome = Invoke-TestLinkPlan -Fixture $fixture -Action "Install"
+
+                    Get-TestLinkResult -Outcome $outcome | Should Be "False:Failed"
+                    ($outcome.Results[0].Message -replace '/', '\') | Should Match ("^ファイルを置く場所がリンクの先になります: " + [regex]::Escape("$link (リンクの先: "))
+                    Get-TestTreeText -Path (Join-Path $fixture.Root "project") | Should Be $before
+                    Test-Path -LiteralPath (Join-Path $fixture.InstallDir $link) | Should Be $true
+                    Test-Path -LiteralPath (Join-Path $fixture.InstallDir "tool.exe") | Should Be $false
+                } finally {
+                    Remove-TestDirectory -Path $fixture.Root
+                }
+            }
+        }
+    }
+
+    Context "別のプログラムがフォルダーへ直接書き込む部品" {
+        Mock Get-ChangePlanLinkedPaths -ModuleName Devbin { }
+        Mock Start-Process -ModuleName Devbin { throw "起動してはいけません" }
+
+        It "フォルダーがリンクなら、プログラムを起動せずに失敗とする" {
+            $fixture = New-TestLinkFixture -Entries $directoryEntries -DetectFiles @("tool\bin\tool.exe") -Extra @{ ExtractStrategy = "SelfExtractingArchive"; TargetDirectory = "tool"; ExtractArgs = @("-o{TargetPath}") }
+            try {
+                New-TestDirectoryLink -Path (Join-Path $fixture.InstallDir "tool") -Target (Join-Path $fixture.Root "project")
+                $outcome = Invoke-TestLinkPlan -Fixture $fixture -Action "Install"
+                $outcome.Results[0].Message | Should Match "^ファイルを置く場所がリンクの先になります: tool \(リンクの先: "
+                Assert-MockCalled Start-Process -ModuleName Devbin -Scope It -Times 0 -Exactly
+            } finally {
+                Remove-TestDirectory -Path $fixture.Root
+            }
+        }
+    }
+
+    It "計画を通さない削除でも、リンクの先のファイルを消さずに失敗とする" {
+        $fixture = New-TestLinkFixture -Entries $standardEntries -RecordedFiles @("tool.exe", "share\a.txt")
+        try {
+            New-TestDirectoryLink -Path (Join-Path $fixture.InstallDir "share") -Target (Join-Path $fixture.Root "project")
+            $before = Get-TestTreeText -Path (Join-Path $fixture.Root "project")
+            $outcome = @{}
+            Uninstall-Component -ShortName "tool" -Packages $fixture.Packages -InstallDir $fixture.InstallDir -Manifest $fixture.Manifest -Force -Outcome $outcome | Should Be $false
+            $outcome.RemovalFailed | Should Be $true
+            Get-TestTreeText -Path (Join-Path $fixture.Root "project") | Should Be $before
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "npm の部品は、node_modules がリンクの場合と、同じ名前のパッケージのリンクへ導入する場合に止める" {
+        $fixture = New-TestLinkFixture -Entries $standardEntries
+        try {
+            $packages = @((New-TestPackage -ShortName "lint" -DetectFiles @("lint.cmd") -Extra @{ ExtractStrategy = "NpmInstall"; NpmPackage = "@scope/lint" }))
+            $results = @(foreach ($link in @("node_modules\@scope\lint", "node_modules")) {
+                if ($link -eq "node_modules") {
+                    Remove-DirectoryTree -Path (Join-Path $fixture.InstallDir "node_modules") | Out-Null
+                    New-Item -ItemType File -Path (Join-Path $fixture.Root "project\@scope\lint\package.json") -Force | Out-Null
+                }
+                New-TestDirectoryLink -Path (Join-Path $fixture.InstallDir $link) -Target (Join-Path $fixture.Root "project")
+                foreach ($action in @("Install", "Reinstall", "Uninstall")) {
+                    $plan = [PSCustomObject]@{ Retire = @(); Install = @(); Reinstall = @(); Uninstall = @() }
+                    $plan.$action = @([PSCustomObject]@{ Action = $action; ShortName = "lint"; Name = "Lint" })
+                    $parameters = @{ Plan = $plan; Packages = $packages; InstallDir = $fixture.InstallDir; ScriptDir = (Join-Path $fixture.Root "subscripts"); Manifest = (New-TestManifest) }
+                    $items = @(& (Get-Module Devbin) { param($Parameters) Get-ChangePlanLinkedPaths @Parameters } $parameters)
+                    "$action=" + (@($items | ForEach-Object { $_.Item -replace '/', '\' }) -join ",")
+                }
+            })
+            ($results -join "|") | Should Be ("Install=node_modules\@scope\lint|Reinstall=node_modules\@scope\lint|Uninstall=|" +
+                "Install=node_modules|Reinstall=node_modules|Uninstall=node_modules")
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "廃止した部品の削除で取り除かれるリンクは、同じ場所へ置く部品の導入を妨げない" {
+        $fixture = New-TestLinkFixture -Entries $directoryEntries -Extra $directoryPackage -DetectFiles @("tool\bin\tool.exe")
+        try {
+            New-TestDirectoryLink -Path (Join-Path $fixture.InstallDir "tool") -Target (Join-Path $fixture.Root "project")
+            $before = Get-TestTreeText -Path (Join-Path $fixture.Root "project")
+            $fixture.Manifest.components["gone"] = New-TestManifestEntry -Files @("tool")
+            $entry = { param($Action, $ShortName) [PSCustomObject]@{ Action = $Action; ShortName = $ShortName; Name = $ShortName; IsLegacy = $false } }
+            $plan = [PSCustomObject]@{ Success = $true; Errors = @(); IsEmpty = $false; Retire = @((& $entry "Retire" "gone")); Install = @((& $entry "Install" "tool")); Reinstall = @(); Uninstall = @(); Forget = @() }
+            $outcome = Invoke-ComponentChangePlan -Plan $plan -Packages $fixture.Packages -InstallDir $fixture.InstallDir -ScriptDir (Join-Path $fixture.Root "subscripts") -Manifest $fixture.Manifest
+            Get-TestLinkResult -Outcome $outcome | Should Be "False:Retired,Installed"
+            Get-TestTreeText -Path (Join-Path $fixture.Root "project") | Should Be $before
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+}
+
+Describe "登録済みのフォントの更新と削除" {
+
+    # HKCU の代わりに使う登録の一覧です。登録されているファイルは、OS が開いているものとして扱います。
+    function New-TestFontFixture {
+        $root = New-TestDirectory
+        $installDir = Join-Path $root "bin"
+        $global:DevbinTestFonts = [ordered]@{ "Other (TrueType)" = (Join-Path $root "other.ttf") }
+        $global:DevbinTestFontPath = Join-Path $installDir "fonts\sample\sample.ttf"
+        $global:DevbinTestSetupFails = $false
+        New-Item -ItemType File -Path (Join-Path $root "other.ttf"), (Join-Path $installDir "keep.txt") -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $root "packages") -Force | Out-Null
+        New-TestArchive -Path (Join-Path $root "packages\font-1.zip") -Entries @("sample.ttf")
+        $package = New-TestPackage -ShortName "font" -DetectFiles @("fonts\sample\sample.ttf") -Extra @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "fonts\sample"; PostSetupScript = "setup.ps1" }
+        New-Item -ItemType File -Path (Join-Path $root "subscripts\config\templates\setup.ps1") -Force | Out-Null
+        return @{ Root = $root; InstallDir = $installDir; Package = $package; Manifest = (New-TestManifest) }
+    }
+
+    function Invoke-TestFontPlan {
+        param([hashtable]$Fixture, [string]$Action)
+        $plan = [PSCustomObject]@{ Success = $true; Errors = @(); IsEmpty = $false; Retire = @(); Install = @(); Reinstall = @(); Uninstall = @(); Forget = @() }
+        $plan.$Action = @([PSCustomObject]@{ Action = $Action; ShortName = "font"; Name = "font"; IsLegacy = $false })
+        $packages = @(if ($Action -ne "Retire") { $Fixture.Package })
+        $outcome = Invoke-ComponentChangePlan -Plan $plan -Packages $packages -InstallDir $Fixture.InstallDir -ScriptDir (Join-Path $Fixture.Root "subscripts") -Manifest $Fixture.Manifest
+        return "$($outcome.NotStarted)$($outcome.Results[0].Status):$(@($global:DevbinTestFonts.Keys) -join ','):$(Test-Path -LiteralPath $global:DevbinTestFontPath)"
+    }
+
+    Mock Sync-ComponentManagerPath -ModuleName Devbin { }
+    Mock Get-UserFontRegistrations -ModuleName Devbin {
+        foreach ($name in $global:DevbinTestFonts.Keys) { [PSCustomObject]@{ Name = $name; Path = $global:DevbinTestFonts[$name] } }
+    }
+    Mock Remove-ItemProperty -ModuleName Devbin { foreach ($fontName in $Name) { $global:DevbinTestFonts.Remove($fontName) } }
+    Mock Test-FileInUse -ModuleName Devbin { return (@($global:DevbinTestFonts.Values) -contains $Path) }
+    # 登録されているフォントは、上書きできません。
+    Mock Copy-ComponentFile -ModuleName Devbin -ParameterFilter { @($global:DevbinTestFonts.Values) -contains $DestinationPath } { throw "使用中のため上書きできません" }
+    Mock Invoke-ExternalCommand -ModuleName Devbin {
+        $global:DevbinTestFonts["Sample (TrueType)"] = $global:DevbinTestFontPath
+        if ($global:DevbinTestSetupFails) { return 1 }
+        return 0
+    }
+
+    $installed = "Other (TrueType),Sample (TrueType):True"
+    $removed = "Other (TrueType):False"
+
+    AfterEach { Remove-Variable -Name DevbinTestFonts, DevbinTestFontPath, DevbinTestSetupFails -Scope Global -ErrorAction SilentlyContinue }
+
+    It "登録されたままでも変更を始め、更新では登録し直し、アンインストールと廃止では登録を残さない" {
+        foreach ($action in @("Uninstall", "Retire")) {
+            $fixture = New-TestFontFixture
+            try {
+                Invoke-TestFontPlan -Fixture $fixture -Action "Install" | Should Be "Installed:$installed"
+                Invoke-TestFontPlan -Fixture $fixture -Action "Reinstall" | Should Be "Reinstalled:$installed"
+                Invoke-TestFontPlan -Fixture $fixture -Action $action | Should Be "$(if ($action -eq "Retire") { "Retired" } else { "Uninstalled" }):$removed"
+            } finally {
+                Remove-TestDirectory -Path $fixture.Root
+            }
+        }
+    }
+
+    It "導入に失敗したら登録を残さず、適用し直すと登録まで戻る" {
+        $fixture = New-TestFontFixture
+        try {
+            $global:DevbinTestSetupFails = $true
+            Invoke-TestFontPlan -Fixture $fixture -Action "Install" | Should Be "Failed:$removed"
+            $global:DevbinTestSetupFails = $false
+            Invoke-TestFontPlan -Fixture $fixture -Action "Install" | Should Be "Installed:$installed"
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "導入先に登録済みの古いファイルだけが残っていても、登録を外して導入する" {
+        $fixture = New-TestFontFixture
+        try {
+            New-Item -ItemType File -Path $global:DevbinTestFontPath -Force | Out-Null
+            $global:DevbinTestFonts["Sample (TrueType)"] = $global:DevbinTestFontPath
+            Invoke-TestFontPlan -Fixture $fixture -Action "Install" | Should Be "Installed:$installed"
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "指定したパスの配下を指す登録だけを、パスの書き方の違いに関係なく外す" {
+        $fixture = New-TestFontFixture
+        try {
+            $fonts = Join-Path $fixture.InstallDir "fonts"
+            $global:DevbinTestFonts["Sample (TrueType)"] = $global:DevbinTestFontPath
+            $global:DevbinTestFonts["Neighbor (TrueType)"] = Join-Path $fixture.InstallDir "fonts2\sample.ttf"
+            $global:DevbinTestFontArgument = Join-Path $fonts "sample\..\..\fonts"
+            InModuleScope Devbin { Remove-FontRegistrationsPointingToPath -Path @("", $global:DevbinTestFontArgument) }
+            (@($global:DevbinTestFonts.Keys) -join ",") | Should Be "Other (TrueType),Neighbor (TrueType)"
+        } finally {
+            Remove-Variable -Name DevbinTestFontArgument -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "ファイルがすでにない場合も、アンインストールで登録を残さない" {
+        $fixture = New-TestFontFixture
+        try {
+            Invoke-TestFontPlan -Fixture $fixture -Action "Install" | Should Be "Installed:$installed"
+            Remove-DirectoryTree -Path (Join-Path $fixture.InstallDir "fonts") | Out-Null
+            Invoke-TestFontPlan -Fixture $fixture -Action "Uninstall" | Should Be "Uninstalled:$removed"
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    Context "削除の途中で失敗した場合" {
+        It "適用し直すと登録まで戻る" {
+            $fixture = New-TestFontFixture
+            try {
+                Invoke-TestFontPlan -Fixture $fixture -Action "Install" | Should Be "Installed:$installed"
+                Mock Remove-ComponentPath -ModuleName Devbin { return $false }
+                Invoke-TestFontPlan -Fixture $fixture -Action "Reinstall" | Should Be "Failed:Other (TrueType):True"
+                Mock Remove-ComponentPath -ModuleName Devbin { return (Remove-DirectoryTree -Path (Split-Path $global:DevbinTestFontPath)).Success -or $true }
+                Invoke-TestFontPlan -Fixture $fixture -Action "Reinstall" | Should Be "Reinstalled:$installed"
+            } finally {
+                Remove-TestDirectory -Path $fixture.Root
+            }
+        }
+    }
+}
+
+Describe "ファイルの記録がない pip の部品の削除" {
+
+    foreach ($pipPackage in @("demo-tool", "demo-tool[all]")) {
+        It "Python のフォルダーを残し、DetectFiles と pip の導入の記録だけを削除する ($pipPackage)" {
+            $dir = New-TestDirectory
+            try {
+                $sitePackages = "python3\Lib\site-packages"
+                foreach ($file in @("python3\python.exe", "python3\Scripts\demo.exe", "$sitePackages\demo_tool-1.0.0.dist-info\METADATA", "$sitePackages\demo_tool_extra-1.0.0.dist-info\METADATA")) {
+                    New-Item -ItemType File -Path (Join-Path $dir $file) -Force | Out-Null
+                }
+                $global:DevbinTestPipRemoval = @{
+                    ShortName = "demo"; InstallDir = $dir; Files = @()
+                    PackageConfig = (New-TestPackage -ShortName "demo" -DetectFiles @("python3\Scripts\demo.exe") -Extra @{ ExtractStrategy = "PipInstall"; PipPackage = $pipPackage })
+                    Manifest = (New-TestManifest -Components @{ python = (New-TestManifestEntry -Files @("python3")) })
+                }
+                InModuleScope Devbin { $parameters = $global:DevbinTestPipRemoval; Remove-ComponentInstalledFiles @parameters } | Should Be $true
+
+                (Get-ChildItem -LiteralPath $dir -Recurse -File | ForEach-Object { $_.Name } | Join-SortedText) | Should Be "METADATA,python.exe"
+                Test-Path (Join-Path $dir "$sitePackages\demo_tool_extra-1.0.0.dist-info\METADATA") | Should Be $true
+            } finally {
+                Remove-Variable -Name DevbinTestPipRemoval -Scope Global -ErrorAction SilentlyContinue
+                Remove-TestDirectory -Path $dir
+            }
         }
     }
 }
@@ -440,6 +1085,63 @@ Describe "Resolve-ComponentSource" {
     }
 }
 
+Describe "配布物の取得に使う npm と Python" {
+
+    It "npm と pip を実際に動かして確かめ、ファイルだけが残ったものを使えるものとしない" {
+        $savedExitCode = $env:DEVBIN_TEST_EXIT_CODE
+        $installDir = New-TestDirectory
+        try {
+            $command = Join-Path $installDir "python.exe"
+            New-TestConsoleCommand -Path $command
+            foreach ($case in @(@{ ExitCode = "0"; Expected = $true }, @{ ExitCode = "1"; Expected = $false })) {
+                $env:DEVBIN_TEST_EXIT_CODE = $case.ExitCode
+                $result = @(& (Get-Module Devbin) { param($Path) Test-NpmCommand -NpmCommandPath $Path; Test-PipCommand -PythonCommandPath $Path } $command)
+                ($result -join ",") | Should Be "$($case.Expected),$($case.Expected)"
+            }
+            # 起動できない場合も、以前の終了コードでは判定しません。
+            $global:LASTEXITCODE = 0
+            (@(& (Get-Module Devbin) { param($Path) Test-NpmCommand -NpmCommandPath $Path; Test-PipCommand -PythonCommandPath $Path } (Join-Path $installDir "missing.exe")) -join ",") | Should Be "False,False"
+        } finally {
+            $env:DEVBIN_TEST_EXIT_CODE = $savedExitCode
+            Remove-TestDirectory -Path $installDir
+        }
+    }
+
+    Context "導入した直後の取得" {
+        It "取得の間だけ、使える npm と Python を PATH の先頭に加え、動かないものは加えない" {
+            InModuleScope Devbin {
+                . (Join-Path $env:DEVBIN_TESTS_DIR "TestHelpers.ps1")
+                $root = New-TestDirectory
+                try {
+                    $installDir = Join-Path $root "bin"
+                    $pythonDir = Join-Path $installDir "python3"
+                    New-Item -ItemType Directory -Path (Join-Path $pythonDir "Scripts") -Force | Out-Null
+                    New-Item -ItemType File -Path (Join-Path $installDir "npm.cmd"), (Join-Path $pythonDir "python.exe") | Out-Null
+                    $package = New-TestPackage -ShortName "npm-tool" -Extra @{ ExtractStrategy = "NpmInstall"; NpmPackage = "npm-tool" }
+                    $packages = @($package, (New-TestPackage -ShortName "python" -Extra @{ TargetDirectory = "python3" }))
+                    $global:DevbinTestPath = ""
+                    $global:DevbinTestUsable = $false
+                    Mock Test-NpmCommand { return $global:DevbinTestUsable }
+                    Mock Test-PipCommand { return $global:DevbinTestUsable }
+                    Mock Invoke-PackageAcquisition { $global:DevbinTestPath = $env:PATH; [PSCustomObject]@{ Success = $false; Messages = @(); FailedShortNames = @() } }
+                    $before = $env:PATH
+
+                    foreach ($case in @(@{ Usable = $false; Prefix = "" }, @{ Usable = $true; Prefix = "$pythonDir;$(Join-Path $pythonDir "Scripts");$installDir;" })) {
+                        $global:DevbinTestUsable = $case.Usable
+                        (Resolve-ComponentSource -ShortName "npm-tool" -PackageConfig $package -Packages $packages -InstallDir $installDir `
+                            -ScriptDir (Join-Path $root "subscripts") -PackagesDir (Join-Path $root "packages")).Success | Should Be $false
+                        $global:DevbinTestPath | Should Be "$($case.Prefix)$before"
+                        $env:PATH | Should Be $before
+                    }
+                } finally {
+                    Remove-Variable -Name DevbinTestPath, DevbinTestUsable -Scope Global -ErrorAction SilentlyContinue
+                    Remove-TestDirectory -Path $root
+                }
+            }
+        }
+    }
+}
+
 Describe "導入処理の分割" {
 
     $subscriptsDir = Get-DevbinSubscriptsDir
@@ -450,9 +1152,9 @@ Describe "導入処理の分割" {
 
     It "Install が責務ごとのファイルに分かれている" {
         $installDir = Join-Path $subscriptsDir "Devbin\Install"
-        $files = @(Get-ChildItem $installDir -Filter "*.ps1" | ForEach-Object { $_.Name } | Sort-Object)
+        $files = Get-ChildItem $installDir -Filter "*.ps1" | ForEach-Object { $_.Name } | Join-SortedText
 
-        ($files -join ",") | Should Be "ComponentChangePlan.ps1,ComponentEnvironment.ps1,ComponentFileRemoval.ps1,ComponentInstall.ps1,ComponentPath.ps1,ComponentSource.ps1,ComponentUninstall.ps1,LifecycleScript.ps1"
+        $files | Should Be "ComponentChangePlan.ps1,ComponentEnvironment.ps1,ComponentFileRemoval.ps1,ComponentInstall.ps1,ComponentPath.ps1,ComponentSource.ps1,ComponentUninstall.ps1,LifecycleScript.ps1"
     }
 
     It "環境変数の値の計算が一箇所にまとまっている" {
@@ -649,6 +1351,31 @@ Describe "npm -g との相互運用" {
         }
     }
 
+    Context "npm のパッケージを削除できなければ、記録を残して失敗を返す" {
+        It "npm のパッケージを削除できなければ、記録を残して失敗を返す" {
+            InModuleScope Devbin {
+                . (Join-Path $env:DEVBIN_TESTS_DIR "TestHelpers.ps1")
+                $installDir = New-TestDirectory
+                try {
+                    $directory = Join-Path $installDir "node_modules\widdershins"
+                    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+                    Set-Content -Path (Join-Path $directory "package.json") -Value '{"name":"widdershins","version":"4.0.1"}'
+                    $packages = @(New-TestPackage -ShortName "widdershins" -Extra @{ ExtractStrategy = "NpmInstall"; NpmPackage = "widdershins" })
+                    $manifest = New-TestManifest -Components @{ widdershins = (New-TestManifestEntry -Files @("node_modules\widdershins")) }
+
+                    Mock Uninstall-NpmGlobalPackages { $false }
+                    Mock Remove-DevbinComponentStorage { @() }
+                    Mock Sync-ComponentManagerPath { }
+
+                    Uninstall-Component -ShortName "widdershins" -Packages $packages -InstallDir $installDir -Manifest $manifest | Should Be $false
+                    $manifest.components.ContainsKey("widdershins") | Should Be $true
+                } finally {
+                    Remove-TestDirectory -Path $installDir
+                }
+            }
+        }
+    }
+
     Context "再インストールは npm に置き換えを任せ、先にファイルを削除しない" {
         It "再インストールは npm に置き換えを任せ、先にファイルを削除しない" {
             InModuleScope Devbin {
@@ -750,7 +1477,7 @@ Describe "npm -g との相互運用" {
                     Install-Component -ShortName "app" -Packages $packages -InstallDir $installDir -ScriptDir $installDir -Manifest $manifest -SkipDeps |
                         Should Be $false
                     Assert-MockCalled Set-DevbinUserEnvironmentValue -Scope It -Times 1 -Exactly -ParameterFilter { $Name -eq "APP_HOME" -and [string]::IsNullOrEmpty($Value) }
-                    $manifest.components.ContainsKey("app") | Should Be $false
+                    $manifest.components["app"].inProgress | Should Be $true
                 } finally {
                     Remove-TestDirectory -Path $installDir
                 }

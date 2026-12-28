@@ -391,6 +391,171 @@ Describe "オフライン時のメニュー非活性" {
     }
 }
 
+Describe "オフラインで配布物がない導入済みの部品を今のまま残す操作" {
+
+    Mock Sync-ComponentManagerPath -ModuleName Devbin { }
+    Mock Initialize-DevbinComponentStorage -ModuleName Devbin { @() }
+
+    # 1.0.0 を導入済みで、cmake と tool だけに 2.0.0 の配布物があります。
+    function New-TestKeepFixture {
+        param([array]$ExtraPackages = @(), [hashtable]$ExtraComponents = @{})
+        $installDir = New-TestDirectory
+        New-Item -ItemType Directory -Path (Join-Path $installDir "packages") | Out-Null
+        New-Item -ItemType File -Path (Join-Path $installDir "packages\OFFLINE") | Out-Null
+        New-TestArchive -Path (Join-Path $installDir "packages\cmake-2.0.0.zip") -Entries @("cmake.exe")
+        $packages = @(
+            (New-TestPackage -ShortName "cmake" -Version "2.0.0" -DetectFiles @("cmake.exe")),
+            (New-TestPackage -ShortName "go" -Version "2.0.0" -DetectFiles @("go.exe")),
+            (New-TestPackage -ShortName "fresh" -Version "2.0.0" -DetectFiles @("fresh.exe"))
+        ) + $ExtraPackages
+        $components = @{ cmake = (New-TestManifestEntry -Files @("cmake.exe")); go = (New-TestManifestEntry -Files @("go.exe")) }
+        foreach ($name in $ExtraComponents.Keys) { $components[$name] = $ExtraComponents[$name] }
+        foreach ($name in $components.Keys) {
+            foreach ($file in $components[$name].files) { Set-Content -LiteralPath (Join-Path $installDir $file) -Value "old" }
+        }
+        return @{ InstallDir = $installDir; Packages = $packages; Manifest = (New-TestManifest -Components $components) }
+    }
+
+    # 画面のチェック欄と同じ表記 ([X] / [ ] / [R]) で、項目の選択を返します。
+    function Get-TestSelection {
+        param([hashtable]$State, [string]$ShortName)
+        if ($State.Reinstall[$ShortName]) { return "R" }
+        return $(if ($State.Checked[$ShortName]) { "X" } else { " " })
+    }
+
+    function Invoke-TestToggle {
+        param([hashtable]$State, [string]$ShortName)
+        $global:DevbinTestToggle = @{ State = $State; ShortName = $ShortName }
+        InModuleScope Devbin {
+            $state = $global:DevbinTestToggle.State
+            $rows = @(Get-MenuRowList -State $state)
+            for ($index = 0; $index -lt $rows.Count; $index++) {
+                if ($rows[$index] -and $rows[$index].ShortName -eq $global:DevbinTestToggle.ShortName) { Toggle-CheckedItem -State $state -Index $index }
+            }
+        }
+    }
+
+    AfterEach { Remove-Variable -Name DevbinTestToggle, DevbinTestState, DevbinTestFixture, DevbinTestLines -Scope Global -ErrorAction SilentlyContinue }
+
+    foreach ($status in @("Updateable", "Broken")) {
+        It "そのまま適用すると止まり、Space で今のままにすると、その部品を変えずにほかの部品を更新する ($status)" {
+            $fixture = New-TestKeepFixture
+            try {
+                if ($status -eq "Broken") { Remove-Item -LiteralPath (Join-Path $fixture.InstallDir "go.exe") }
+                $record = $fixture.Manifest.components["go"] | ConvertTo-Json
+                $state = New-TestMenuState -Fixture $fixture
+                $state.Statuses["go"] | Should Be $status
+                $state.DisableReasons["go"] | Should Be "Unavailable"
+                Get-TestSelection -State $state -ShortName "go" | Should Be "R"
+
+                $outcome = Invoke-TestMenuApply -State $state
+                $outcome.NotStarted | Should Be $true
+                $outcome.Offline | Should Be $true
+                (@($outcome.MissingSources | ForEach-Object { "$($_.ShortName):$(@($_.KeepNames).Count)" }) -join ",") | Should Be "go:0"
+                Get-TestSelection -State $state -ShortName "go" | Should Be "R"
+
+                # 「選択なし」にした後も、元へ戻せます。
+                foreach ($expected in @("X", " ", "R", "X")) {
+                    Invoke-TestToggle -State $state -ShortName "go"
+                    Get-TestSelection -State $state -ShortName "go" | Should Be $expected
+                }
+
+                $outcome = Invoke-TestMenuApply -State $state
+                $outcome.Success | Should Be $true
+                (@($outcome.Results | ForEach-Object { "$($_.Status):$($_.ShortName)" }) -join ",") | Should Be "Reinstalled:cmake"
+                $fixture.Manifest.components["cmake"].version | Should Be "2.0.0"
+                $fixture.Manifest.components["go"] | ConvertTo-Json | Should Be $record
+                Test-Path -LiteralPath (Join-Path $fixture.InstallDir "go.exe") | Should Be ($status -eq "Updateable")
+                # 続けて適用しても更新しないよう、「今のまま」の選択を保ちます。
+                Get-TestSelection -State $state -ShortName "go" | Should Be "X"
+            } finally {
+                Remove-TestDirectory -Path $fixture.InstallDir
+            }
+        }
+    }
+
+    It "未導入で配布物がない部品と、外部に導入済みの部品は、いままでどおり切り替えられない" {
+        $fixture = New-TestKeepFixture
+        try {
+            $state = New-TestMenuState -Fixture $fixture
+            Invoke-TestToggle -State $state -ShortName "fresh"
+            Get-TestSelection -State $state -ShortName "fresh" | Should Be " "
+
+            $state.DisableReasons["go"] = "External"
+            Invoke-TestToggle -State $state -ShortName "go"
+            Get-TestSelection -State $state -ShortName "go" | Should Be " "
+            Invoke-TestToggle -State $state -ShortName "go"
+            Get-TestSelection -State $state -ShortName "go" | Should Be " "
+        } finally {
+            Remove-TestDirectory -Path $fixture.InstallDir
+        }
+    }
+
+    It "表示しない依存部品の配布物がなければ、それを使う部品をすべて示し、すべて今のままにするとほかの部品を更新する" {
+        $packages = @(
+            (New-TestPackage -ShortName "lib" -Version "2.0.0" -DetectFiles @("lib.dll") -Extra @{ Hidden = $true }),
+            (New-TestPackage -ShortName "app-a" -DependsOn @("lib") -DetectFiles @("a.exe")),
+            (New-TestPackage -ShortName "app-b" -DependsOn @("lib") -DetectFiles @("b.exe"))
+        )
+        $fixture = New-TestKeepFixture -ExtraPackages $packages -ExtraComponents @{
+            "lib" = (New-TestManifestEntry -Files @("lib.dll")); "app-a" = (New-TestManifestEntry -Files @("a.exe")); "app-b" = (New-TestManifestEntry -Files @("b.exe"))
+        }
+        try {
+            foreach ($name in @("app-a", "app-b", "go")) { New-TestArchive -Path (Join-Path $fixture.InstallDir "packages\$name-2.0.0.zip") -Entries @("$name.exe") }
+            $state = New-TestMenuState -Fixture $fixture
+            # 部品自体が古くなくても、そのまま適用すると止まることが分かるよう、「更新」を選んだ状態にします。
+            foreach ($name in @("app-a", "app-b")) {
+                $state.Statuses[$name] | Should Be "Installed"
+                Get-TestSelection -State $state -ShortName $name | Should Be "R"
+            }
+
+            foreach ($name in @("app-a", "app-b")) {
+                $outcome = Invoke-TestMenuApply -State $state
+                $outcome.NotStarted | Should Be $true
+                (@($outcome.MissingSources | ForEach-Object { "$($_.ShortName):$($_.KeepNames -join '+')" }) -join ",") | Should Be "lib:app-a+app-b"
+                Invoke-TestToggle -State $state -ShortName $name
+            }
+            $global:DevbinTestLines = @()
+            $global:DevbinTestState = $outcome
+            InModuleScope Devbin {
+                Mock Write-Host { $global:DevbinTestLines += [string]$Object }
+                Show-ChangeOutcome -Outcome $global:DevbinTestState
+            }
+            ($global:DevbinTestLines -contains "     この配布物を必要とする部品: app-a、app-b") | Should Be $true
+            (($global:DevbinTestLines -join "`n") -match "Space キーで \[X\]") | Should Be $true
+
+            $outcome = Invoke-TestMenuApply -State $state
+            $outcome.Success | Should Be $true
+            (@($outcome.Results | ForEach-Object { "$($_.Status):$($_.ShortName)" }) -join ",") | Should Be "Reinstalled:cmake,Reinstalled:go"
+            Get-Content -LiteralPath (Join-Path $fixture.InstallDir "lib.dll") | Should Be "old"
+            foreach ($name in @("app-a", "app-b")) { Get-TestSelection -State $state -ShortName $name | Should Be "X" }
+        } finally {
+            Remove-TestDirectory -Path $fixture.InstallDir
+        }
+    }
+
+    It "表示しない依存部品のファイルが廃止した部品のものなら、今のままにしても、ファイルを失わないよう止まる" {
+        $packages = @(
+            (New-TestPackage -ShortName "lib" -Version "2.0.0" -DetectFiles @("lib.dll") -Extra @{ Hidden = $true }),
+            (New-TestPackage -ShortName "app" -DependsOn @("lib") -DetectFiles @("app.exe"))
+        )
+        $fixture = New-TestKeepFixture -ExtraPackages $packages -ExtraComponents @{
+            "old-libs" = (New-TestManifestEntry -Files @("lib.dll")); "app" = (New-TestManifestEntry -Files @("app.exe"))
+        }
+        try {
+            foreach ($name in @("app", "go")) { New-TestArchive -Path (Join-Path $fixture.InstallDir "packages\$name-2.0.0.zip") -Entries @("$name.exe") }
+            $state = New-TestMenuState -Fixture $fixture
+            Get-TestSelection -State $state -ShortName "app" | Should Be "X"
+            $outcome = Invoke-TestMenuApply -State $state
+            $outcome.NotStarted | Should Be $true
+            (@($outcome.MissingSources | ForEach-Object { "$($_.ShortName):$($_.KeepNames.Count):$($_.ReplacesRetired)" }) -join ",") | Should Be "lib:0:True"
+            Test-Path -LiteralPath (Join-Path $fixture.InstallDir "lib.dll") | Should Be $true
+        } finally {
+            Remove-TestDirectory -Path $fixture.InstallDir
+        }
+    }
+}
+
 Describe "Get-DisabledStatusDisplay" {
 
     It "Unavailable と External を分ける" {

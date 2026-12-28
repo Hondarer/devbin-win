@@ -84,7 +84,7 @@ devbin-win が導入するコンポーネントの設定・キャッシュ・状
 | `jdk`, `plantuml` | 指定なし。Java の Preferences や `user.home` を使うアプリの設定は HOME の変更では一律に移らない |
 | `pstools` | EULA 同意を HKCU に登録する。レジストリのため data 集約と data 削除の対象外 |
 | `vsbt`, `vswhere` | MSVC/SDK は製品内、vswhere の情報は ProgramData の Microsoft 配下。製品のアンインストール処理で登録を解除する |
-| `udev-gothic-hsrf-jpdoc-em` | フォント実体は製品内、登録は HKCU。製品のアンインストール処理で登録を解除する |
+| `udev-gothic-hsrf-jpdoc-em` | フォント実体は製品内、登録は HKCU。更新、部品のアンインストール、製品のアンインストールで、ファイルを削除する前に登録を解除する |
 | `doxygen`, `doxybook2`, `graphviz`, `ffmpeg` | 対象なし。プロジェクトの入力設定と出力は対象外 |
 | `mingw64-libwinpthread`, `mingw64-libgcc`, `mingw64-libstdcxx`, `mingw64-libgomp`, `mingw64-libatomic`, `mingw64-libquadmath`, `mingw64-libiconv`, `mingw64-gettext-runtime` | 対象なし。DLL を配置するだけ |
 | `iconv`, `make`, `cmake`, `nasm`, `strawberry-perl`, `winflexbison`, `clang-format` | 対象なし。CMake のユーザー パッケージ登録など OS 側の機能は集約しない |
@@ -106,7 +106,7 @@ Windows Terminal の `settings.json` は AppData/LocalAppData のままです。
 
 `-Force` を併用すると質問を省略します。`-Force` 単独では data と log を保持します。PowerShell から `-RemoveData:$false -RemoveLogs:$false` と明示すれば、その項目の質問を省略して保持できます。削除対象は実行前に表示します。
 
-data の削除が指定されていれば、削除に失敗しても、その配下を参照するユーザー環境変数と PATH を解除します。data の外は削除しません。bin / data / log とその祖先・内部に再解析ポイントがある場合は削除を拒否します。bin の削除に失敗しても、指定された data / log のクリーンアップを続行し、OS 再起動後に改めて完全アンインストールを試行するよう案内します。削除の失敗はアンインストールの失敗として報告します。
+data の削除が指定されていれば、削除に失敗しても、その配下を参照するユーザー環境変数と PATH を解除します。data の外は削除しません。bin / data / log とその祖先・内部に再解析ポイント (シンボリック リンク、ジャンクションなど) がある場合と、中を調べられないフォルダーがある場合は、対象の場所を表示して削除を拒否します。260 文字を超えるパスも調べます。bin の削除に失敗しても、指定された data / log のクリーンアップを続行し、OS 再起動後に改めて完全アンインストールを試行するよう案内します。削除の失敗はアンインストールの失敗として報告します。
 
 log の削除では、記録中のトランスクリプトと `log` フォルダー自体を残します。メニューから完全アンインストールを実行した場合は、その操作を記録しているログが残ります。`log` が利用できない場合は一時フォルダーへ出力します。アプリが自身で生成するログをここへ集約する機能ではありません。
 

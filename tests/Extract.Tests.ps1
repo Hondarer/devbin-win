@@ -5,30 +5,6 @@
 . (Join-Path $PSScriptRoot "TestHelpers.ps1")
 Import-DevbinModules
 
-# テスト用の ZIP アーカイブを生成します (指定の相対パスに空ファイルを作成して圧縮)。
-function New-TestArchive {
-    param(
-        [string]$Path,
-        [string[]]$Entries
-    )
-
-    $stagingDir = New-TestDirectory
-    try {
-        foreach ($entry in $Entries) {
-            $full = Join-Path $stagingDir $entry
-            $parent = Split-Path $full -Parent
-            if ($parent -and -not (Test-Path $parent)) {
-                New-Item -ItemType Directory -Path $parent -Force | Out-Null
-            }
-            Set-Content -Path $full -Value $entry -Encoding ASCII
-        }
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [System.IO.Compression.ZipFile]::CreateFromDirectory($stagingDir, $Path)
-    } finally {
-        Remove-TestDirectory -Path $stagingDir
-    }
-}
-
 Describe "Get-ExtractedSourcePath" {
 
     It "フォルダが 1 つだけならそのフォルダを返す" {
@@ -309,6 +285,193 @@ Describe "Invoke-ExtractStrategy" {
         }
     }
 
+    It "SubdirectoryToTarget 戦略は ExtractPath が空ならアーカイブの全体を TargetDirectory へ置く" {
+        $workDir = New-TestDirectory
+        try {
+            $archive = Join-Path $workDir "tool.zip"
+            New-TestArchive -Path $archive -Entries @("tool-1.0.0\bin\tool.exe", "tool-1.0.0\share\tool\module.txt")
+            $binDir = Join-Path $workDir "bin"
+            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+            $pkg = New-TestPackage -ShortName "tool" -Extra @{ ExtractStrategy = "SubdirectoryToTarget"; ExtractPath = ""; TargetDirectory = "tool" }
+
+            Invoke-ExtractStrategy -PackageConfig $pkg -ArchiveFile $archive -BinDir $binDir -ScriptDir "C:\nonexistent" | Should Be $true
+            Test-Path (Join-Path $binDir "tool\bin\tool.exe") | Should Be $true
+            Test-Path (Join-Path $binDir "tool\share\tool\module.txt") | Should Be $true
+        } finally {
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "使用中のファイルへコピーできなければ、どの展開の方法でも失敗として返す" {
+        $workDir = New-TestDirectory
+        $lockedFile = $null
+        try {
+            $archive = Join-Path $workDir "tool-1.0.0.zip"
+            New-TestArchive -Path $archive -Entries @("tool-1.0.0\bin\tool.exe", "tool-1.0.0\bin\tool[1].txt")
+            $jar = Join-Path $workDir "tool.jar"
+            Set-Content -Path $jar -Value "jar" -Encoding ASCII
+            $binDir = Join-Path $workDir "bin"
+            $wrapper = @{ JarName = "tool.jar"; WrapperName = "tool.cmd"; WrapperContent = "@echo off" }
+            foreach ($case in @(
+                @{ Strategy = "Standard"; Destination = "bin\tool.exe" },
+                @{ Strategy = "Subdirectory"; Destination = "tool.exe" },
+                @{ Strategy = "SubdirectoryToTarget"; Destination = "tool\tool.exe" },
+                @{ Strategy = "TargetDirectory"; Destination = "tool\tool-1.0.0\bin\tool.exe" },
+                @{ Strategy = "VersionNormalized"; Destination = "tool-1\bin\tool.exe"; Extra = @{ VersionPattern = "^tool-(\d+)"; TargetDirectory = "tool-{0}" } },
+                @{ Strategy = "JarWithWrapper"; Archive = $jar; Destination = "tool.jar"; Extra = $wrapper },
+                @{ Strategy = "JarWithWrapper"; Archive = $jar; Destination = "tool.cmd"; Extra = $wrapper },
+                @{ Strategy = "SingleExecutable"; Archive = $jar; Destination = "single.exe"; Extra = @{ TargetName = "single.exe" } }
+            )) {
+                $destination = Join-Path $binDir $case.Destination
+                New-Item -ItemType File -Path $destination -Force | Out-Null
+                $extra = @{ ExtractStrategy = $case.Strategy; ExtractPath = "bin"; TargetDirectory = "tool" }
+                if ($case.Extra) { foreach ($key in $case.Extra.Keys) { $extra[$key] = $case.Extra[$key] } }
+                $pkg = New-TestPackage -ShortName "tool" -Extra $extra
+                $arguments = @{ PackageConfig = $pkg; ArchiveFile = $(if ($case.Archive) { $case.Archive } else { $archive }); BinDir = $binDir; ScriptDir = "C:\nonexistent" }
+
+                $lockedFile = [IO.File]::Open($destination, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+                "$($case.Strategy) $($case.Destination) $(Invoke-ExtractStrategy @arguments)" | Should Be "$($case.Strategy) $($case.Destination) False"
+                $lockedFile.Dispose()
+                $lockedFile = $null
+                Invoke-ExtractStrategy @arguments | Should Be $true
+                (Get-Item -LiteralPath $destination).Length | Should BeGreaterThan 0
+                # 名前に角かっこを含むファイルも配置します。
+                if (-not $case.Archive) { Test-Path -LiteralPath (Join-Path (Split-Path $destination -Parent) "tool[1].txt") | Should Be $true }
+            }
+        } finally {
+            if ($lockedFile) { $lockedFile.Dispose() }
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "フォルダーが複数ある Standard は bin の直下へ、RenameFiles は元のフォルダーのまま名前だけを変えて配置する" {
+        $workDir = New-TestDirectory
+        try {
+            $binDir = Join-Path $workDir "bin"
+            $archive = Join-Path $workDir "tool-1.0.0.zip"
+            New-TestArchive -Path $archive -Entries @("first\one.exe", "second\sub\two.exe")
+            $pkg = New-TestPackage -ShortName "tool"
+            Invoke-ExtractStrategy -PackageConfig $pkg -ArchiveFile $archive -BinDir $binDir -ScriptDir "C:\nonexistent" | Should Be $true
+            foreach ($name in @("one.exe", "two.exe")) { Test-Path (Join-Path $binDir $name) | Should Be $true }
+            Test-Path (Join-Path $binDir "first") | Should Be $false
+
+            $pkg = New-TestPackage -ShortName "tool" -Extra @{ ExtractStrategy = "Subdirectory"; ExtractPath = "second"; FilePattern = "\.exe$"; RenameFiles = @{ "two.exe" = "renamed.exe" } }
+            Invoke-ExtractStrategy -PackageConfig $pkg -ArchiveFile $archive -BinDir $binDir -ScriptDir "C:\nonexistent" | Should Be $true
+            Test-Path (Join-Path $binDir "sub\renamed.exe") | Should Be $true
+            Test-Path (Join-Path $binDir "sub\two.exe") | Should Be $false
+        } finally {
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "配置するファイルが 1 つもなければ、どの展開の方法でも失敗として返す" {
+        $workDir = New-TestDirectory
+        try {
+            $archive = Join-Path $workDir "tool-1.0.0.zip"
+            New-Item -ItemType Directory -Path (Join-Path $workDir "source\tool-1.0.0\bin") -Force | Out-Null
+            Set-Content -Path (Join-Path $workDir "source\tool-1.0.0\readme.txt") -Value "readme" -Encoding ASCII
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $workDir "source"), $archive)
+            $emptyArchive = Join-Path $workDir "empty-1.0.0.zip"
+            Remove-Item -LiteralPath (Join-Path $workDir "source\tool-1.0.0\readme.txt")
+            [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $workDir "source"), $emptyArchive)
+
+            foreach ($case in @(
+                @{ Archive = $archive; Extra = @{ ExtractStrategy = "Subdirectory"; ExtractPath = ""; FilePattern = "\.exe$" } },
+                @{ Archive = $archive; Extra = @{ ExtractStrategy = "Subdirectory"; ExtractPath = "bin" } },
+                @{ Archive = $archive; Extra = @{ ExtractStrategy = "SubdirectoryToTarget"; ExtractPath = "bin"; TargetDirectory = "tool" } },
+                @{ Archive = $emptyArchive; Extra = @{ ExtractStrategy = "Standard" } },
+                @{ Archive = $emptyArchive; Extra = @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "tool" } },
+                @{ Archive = $emptyArchive; Extra = @{ ExtractStrategy = "VersionNormalized"; VersionPattern = "^tool-(\d+)"; TargetDirectory = "tool-{0}" } }
+            )) {
+                $pkg = New-TestPackage -ShortName "tool" -Extra $case.Extra
+                $result = Invoke-ExtractStrategy -PackageConfig $pkg -ArchiveFile $case.Archive -BinDir (Join-Path $workDir "bin") -ScriptDir "C:\nonexistent"
+                "$($case.Extra.ExtractStrategy) $result" | Should Be "$($case.Extra.ExtractStrategy) False"
+            }
+        } finally {
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "SelfExtractingArchive は、追加のファイルをコピーできなければ失敗として返す" {
+        $workDir = New-TestDirectory
+        $lockedFile = $null
+        try {
+            Mock Start-Process -ModuleName Devbin { return [PSCustomObject]@{ ExitCode = 0 } }
+            $archive = Join-Path $workDir "tool.7z.exe"
+            $source = Join-Path $workDir "extra.cmd"
+            $destination = Join-Path $workDir "bin\extra.cmd"
+            New-Item -ItemType File -Path $archive, $destination -Force | Out-Null
+            $pkg = New-TestPackage -ShortName "tool" -Extra @{
+                ExtractStrategy = "SelfExtractingArchive"; TargetDirectory = "tool"; ExtractArgs = @("-y")
+                PostExtract = @{ CopyFiles = @(@{ Source = $source; Destination = "extra.cmd" }) }
+            }
+            $arguments = @{ PackageConfig = $pkg; ArchiveFile = $archive; BinDir = (Join-Path $workDir "bin"); ScriptDir = "C:\nonexistent" }
+
+            Invoke-ExtractStrategy @arguments | Should Be $false
+            Set-Content -Path $source -Value "extra" -Encoding ASCII
+            $lockedFile = [IO.File]::Open($destination, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+            Invoke-ExtractStrategy @arguments | Should Be $false
+            $lockedFile.Dispose()
+            $lockedFile = $null
+            Invoke-ExtractStrategy @arguments | Should Be $true
+        } finally {
+            if ($lockedFile) { $lockedFile.Dispose() }
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "InnoSetup は、導入先に残っているファイルを消さずに重ね、置けないファイルがあれば失敗として返す" {
+        $isWindowsHost = [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
+        $workDir = New-TestDirectory
+        $lock = $null
+        try {
+            $binDir = Join-Path $workDir "bin"
+            $userFile = Join-Path $binDir "tool\user\note.txt"
+            $lockedFile = Join-Path $binDir "tool\sub\tool.exe"
+            New-Item -ItemType File -Path (Join-Path $binDir "innoextract.exe"), $userFile, $lockedFile -Force | Out-Null
+            $global:DevbinTestNewFile = Join-Path $workDir "temp\app\sub\tool.exe"
+            Mock Start-Process -ModuleName Devbin {
+                New-Item -ItemType File -Path $global:DevbinTestNewFile -Value "new" -Force | Out-Null
+                return [PSCustomObject]@{ ExitCode = 0 }
+            }
+            $pkg = New-TestPackage -ShortName "tool" -Extra @{ ExtractStrategy = "InnoSetup"; ExtractPath = "app"; TargetDirectory = "tool" }
+            $arguments = @{ PackageConfig = $pkg; ArchiveFile = (Join-Path $workDir "setup.exe"); BinDir = $binDir; ScriptDir = "C:\nonexistent"; TempDir = (Join-Path $workDir "temp") }
+
+            if ($isWindowsHost) { $lock = [IO.File]::Open($lockedFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None) } else { Remove-Item -LiteralPath $lockedFile; & chmod a-w (Split-Path $lockedFile) }
+            $result = Invoke-ExtractStrategy @arguments
+            if ($isWindowsHost) { $lock.Dispose() } else { & chmod u+w (Split-Path $lockedFile) }
+            $result | Should Be $false
+
+            Invoke-ExtractStrategy @arguments | Should Be $true
+            Get-Content -LiteralPath $lockedFile | Should Be "new"
+            Test-Path -LiteralPath $userFile | Should Be $true
+        } finally {
+            if ($lock) { $lock.Dispose() }
+            Remove-Variable -Name DevbinTestNewFile -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "Standard 戦略は、置き換えるパッケージのディレクトリがリンクの場合に、リンクの先のファイルを残す" {
+        $workDir = New-TestDirectory
+        try {
+            $archive = Join-Path $workDir "node.zip"
+            $binDir = Join-Path $workDir "bin"
+            New-TestArchive -Path $archive -Entries @("node-v1\node.exe", "node-v1\node_modules\npm\npm-cli.js")
+            $userFile = Join-Path $workDir "project\user.js"
+            New-Item -ItemType File -Path $userFile -Force | Out-Null
+            New-TestDirectoryLink -Path (Join-Path $binDir "node_modules\npm") -Target (Join-Path $workDir "project")
+
+            Invoke-ExtractStrategy -PackageConfig (New-TestPackage -ShortName "nodejs") -ArchiveFile $archive -BinDir $binDir `
+                -ScriptDir "C:\nonexistent" -TempDir (Join-Path $workDir "temp") | Should Be $true
+            Test-Path (Join-Path $binDir "node_modules\npm\npm-cli.js") | Should Be $true
+            (@(Get-ChildItem -LiteralPath (Split-Path $userFile) | ForEach-Object { $_.Name }) -join ",") | Should Be "user.js"
+        } finally {
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
     It "知らない戦略名は失敗として返す" {
         $pkg = New-TestPackage -ShortName "tool" -Extra @{ ExtractStrategy = "NoSuchStrategy" }
 
@@ -317,11 +480,82 @@ Describe "Invoke-ExtractStrategy" {
         $result | Should Be $false
     }
 
-    It "PostSetupScript の .ps1 は別プロセスで実行する" {
-        $source = Get-Content (Join-Path (Get-DevbinSubscriptsDir) "Devbin\Extract\ExtractStrategy.ps1") -Raw
+    It "PostSetupScript の失敗を、どの展開の方法でも、出力があっても失敗として返す" {
+        $usesSubstitute = Enable-TestPowerShellCommand
+        $workDir = New-TestDirectory
+        try {
+            $templatesDir = Join-Path $workDir "subscripts\config\templates"
+            $binDir = Join-Path $workDir "bin"
+            New-Item -ItemType Directory -Path $templatesDir, $binDir -Force | Out-Null
+            $archive = Join-Path $workDir "tool.zip"
+            New-TestArchive -Path $archive -Entries @("tool-1.0.0\bin\tool.exe", "tool-1.0.0\readme.txt")
 
-        $source | Should Match 'powershell\.exe -ExecutionPolicy Bypass -File \$scriptPath'
-        $source | Should Match 'if \(\$extension -ieq "\.ps1"\)'
+            foreach ($strategy in @("Standard", "Subdirectory", "SubdirectoryToTarget", "TargetDirectory")) {
+                $pkg = New-TestPackage -ShortName "tool" -Extra @{ ExtractStrategy = $strategy; ExtractPath = "bin"; TargetDirectory = "tool"; PostSetupScript = "setup.ps1" }
+                foreach ($exitCode in @(3, 0)) {
+                    # 標準エラーへの出力だけでは失敗とみなしません。実行中の PowerShell と別のプロセスで動くことも確かめます。
+                    Set-Content -Path (Join-Path $templatesDir "setup.ps1") -Encoding ASCII -Value "param([string]`$TargetPath)`nWrite-Output 'line'`n[Console]::Error.WriteLine('warning')`n[IO.File]::WriteAllText('$workDir/pid.txt', `$PID)`nexit $exitCode"
+                    $outcome = @{}
+                    $global:LASTEXITCODE = 5
+                    $result = @(Invoke-ExtractStrategy -PackageConfig $pkg -ArchiveFile $archive -BinDir $binDir -ScriptDir (Join-Path $workDir "subscripts") -Outcome $outcome)
+
+                    "$strategy $($result.Count) $($result[0])" | Should Be "$strategy 1 $($exitCode -eq 0)"
+                    $outcome.ContainsKey("FailureMessage") | Should Be ($exitCode -ne 0)
+                    if ($exitCode -ne 0) { $outcome.FailureMessage | Should Match "setup\.ps1.*終了コード 3" }
+                    [IO.File]::ReadAllText((Join-Path $workDir "pid.txt")) | Should Not Be ([string]$PID)
+                }
+            }
+        } finally {
+            if ($usesSubstitute) { Disable-TestPowerShellCommand }
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "PostSetupScript を起動しない場合は、以前のコマンドの終了コードで失敗にしない" {
+        $workDir = New-TestDirectory
+        try {
+            $archive = Join-Path $workDir "tool.zip"
+            New-TestArchive -Path $archive -Entries @("tool-1.0.0\tool.exe")
+            foreach ($extra in @(@{}, @{ PostSetupScript = "missing.ps1" })) {
+                $global:LASTEXITCODE = 5
+                $pkg = New-TestPackage -ShortName "tool" -Extra $extra
+                $result = @(Invoke-ExtractStrategy -PackageConfig $pkg -ArchiveFile $archive -BinDir (Join-Path $workDir "bin") -ScriptDir (Join-Path $workDir "subscripts"))
+                ($result -join ",") | Should Be "True"
+            }
+        } finally {
+            $global:LASTEXITCODE = 0
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "pip install の成否を終了コードだけで判定し、出力を戻り値に混ぜない" {
+        $workDir = New-TestDirectory
+        $savedExitCode = $env:DEVBIN_TEST_EXIT_CODE
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $workDir "bin\python"), (Join-Path $workDir "packages\pip-packages") -Force | Out-Null
+            New-TestConsoleCommand -Path (Join-Path $workDir "bin\python\python.exe")
+            New-Item -ItemType File -Path (Join-Path $workDir "packages\pip-packages\demo-1.0.0-py3-none-any.whl") | Out-Null
+            $pkg = New-TestPackage -ShortName "demo" -Extra @{ ExtractStrategy = "PipInstall"; PipPackage = "demo" }
+
+            foreach ($exitCode in @(2, 0)) {
+                $env:DEVBIN_TEST_EXIT_CODE = [string]$exitCode
+                $outcome = @{}
+                $global:LASTEXITCODE = 5
+                $result = @(Invoke-ExtractStrategy -PackageConfig $pkg -BinDir (Join-Path $workDir "bin") -ScriptDir $workDir -PackagesDir (Join-Path $workDir "packages") -Outcome $outcome)
+                ($result -join ",") | Should Be ([string]($exitCode -eq 0))
+                if ($exitCode -ne 0) { $outcome.FailureMessage | Should Match "pip install.*終了コード 2" }
+            }
+        } finally {
+            $env:DEVBIN_TEST_EXIT_CODE = $savedExitCode
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "定義にある PostSetupScript がすべて存在する" {
+        $context = New-DevbinContext -SubscriptsDir (Get-DevbinSubscriptsDir)
+        foreach ($package in @((Import-PackageCatalog -Path $context.ConfigPath).Packages | Where-Object { $_.PostSetupScript })) {
+            Test-Path (Join-Path (Get-DevbinSubscriptsDir) "config\templates\$($package.PostSetupScript)") | Should Be $true
+        }
     }
 
     It "PostSetupScript の Import-Module -Force で実行中の未公開関数を失わない" {
@@ -423,9 +657,9 @@ Describe "抽出戦略の分割" {
 
     It "Extract が戦略の系統ごとに分かれている" {
         $extractDir = Join-Path $subscriptsDir "Devbin\Extract"
-        $files = @(Get-ChildItem $extractDir -Filter "*.ps1" | ForEach-Object { $_.Name } | Sort-Object)
+        $files = Get-ChildItem $extractDir -Filter "*.ps1" | ForEach-Object { $_.Name } | Join-SortedText
 
-        ($files -join ",") | Should Be "ArchiveExtraction.ps1,ExecutableStrategy.ps1,ExtractStrategy.ps1,InstallerStrategy.ps1,PackageManagerStrategy.ps1,StandardStrategy.ps1,SubdirectoryStrategy.ps1,TargetDirectoryStrategy.ps1"
+        $files | Should Be "ArchiveExtraction.ps1,ExecutableStrategy.ps1,ExtractStrategy.ps1,InstallerStrategy.ps1,PackageManagerStrategy.ps1,StandardStrategy.ps1,SubdirectoryStrategy.ps1,TargetDirectoryStrategy.ps1"
     }
 
     It "戦略の呼び分けは 1 箇所にまとまっている" {
@@ -575,7 +809,7 @@ Describe "MsiExtract 戦略" {
             }
 
             InModuleScope Devbin {
-                { Invoke-MsiExtractExtract @global:DevbinMsiParams } | Should Throw "No file matched in MSI image"
+                { Invoke-MsiExtractExtract @global:DevbinMsiParams } | Should Throw "No file to install was found"
             }
             (Test-Path $binDir) | Should Be $false
         } finally {
@@ -726,7 +960,7 @@ Describe "BurnMsiExtract 戦略" {
                 Invoke-BurnMsiExtractExtract @global:DevbinBurnParams | Out-Null
             }
 
-            ((Get-ChildItem $binDir -File | ForEach-Object Name | Sort-Object) -join ",") | Should Be "rt140.dll,rt140_1.dll"
+            (Get-ChildItem $binDir -File | ForEach-Object Name | Join-SortedText) | Should Be "rt140.dll,rt140_1.dll"
             @($global:DevbinBurnMsiArguments).Count | Should Be 1
             # MSI は定義ファイルの FilePath どおりの相対位置に置かれてから展開されます。
             $global:DevbinBurnMsiArguments[0] | Should Match ([regex]::Escape("payload\rt_x64\packages\rt\rt.msi"))
@@ -924,5 +1158,159 @@ Describe "MsiInstall 戦略" {
             Clear-MsiexecMock
             Remove-TestDirectory -Path $workDir
         }
+    }
+}
+
+Describe "Invoke-ExternalCommand" {
+
+    It "標準エラーへの出力があっても例外にせず、終了コードだけを返す" {
+        $workDir = New-TestDirectory
+        $savedExitCode = $env:DEVBIN_TEST_EXIT_CODE
+        $savedPreference = $global:ErrorActionPreference
+        try {
+            $commandPath = Join-Path $workDir "command.exe"
+            New-TestConsoleCommand -Path $commandPath
+            # Windows PowerShell 5.1 で標準エラーが例外になる条件 (Stop とリダイレクトの組み合わせ) です。
+            $global:ErrorActionPreference = "Stop"
+            foreach ($exitCode in @(0, 3)) {
+                $env:DEVBIN_TEST_EXIT_CODE = [string]$exitCode
+                $result = @(& (Get-Module Devbin) { param($Path) Invoke-ExternalCommand -FilePath $Path -ArgumentList @("a") } $commandPath 2>$null)
+                ($result -join ",") | Should Be ([string]$exitCode)
+            }
+        } finally {
+            $global:ErrorActionPreference = $savedPreference
+            $env:DEVBIN_TEST_EXIT_CODE = $savedExitCode
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "起動できなければ、以前の終了コードが 0 でも例外にする" {
+        $global:LASTEXITCODE = 0
+        InModuleScope Devbin { { Invoke-ExternalCommand -FilePath "devbin-no-such-command.exe" } | Should Throw "devbin-no-such-command.exe" }
+
+        # try の中でない場合も、以前の終了コードを返して続けません。
+        $command = "Import-Module '$(Join-Path (Get-DevbinSubscriptsDir) "Devbin")'; `$global:LASTEXITCODE = 0; `$code = & (Get-Module Devbin) { Invoke-ExternalCommand -FilePath 'devbin-no-such-command.exe' }; 'code=' + `$code"
+        # Windows PowerShell 5.1 は、ErrorActionPreference が Stop の間にリダイレクトした標準エラーを、例外にします。
+        $savedPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = "Continue"
+            $output = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command $command 2>$null
+        } finally {
+            $ErrorActionPreference = $savedPreference
+        }
+        ($output -join "") | Should Not Match "code="
+    }
+}
+
+Describe "導入後の設定のスクリプトの終了コード" {
+
+    function Invoke-TestSetupScript {
+        param([string]$Name, [string]$TargetPath)
+        $scriptPath = Join-Path (Get-DevbinSubscriptsDir) "config\templates\$Name"
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $scriptPath -TargetPath $TargetPath | Out-Null
+        return $LASTEXITCODE
+    }
+
+    # 必要なファイルがそろった場合。フォントは、成功するとレジストリへ登録するため、足りない場合だけを確かめます。
+    $cases = @(
+        @{ Script = "winflexbison-setup.ps1"; Files = @("win_flex.exe", "win_bison.exe"); Created = "bison.exe" },
+        @{ Script = "clang-format-setup.ps1"; Files = @("git-clang-format.bat"); Created = "git-clang-format.bat" },
+        @{ Script = "pwsh-setup.ps1"; Files = @("pwsh.exe"); Created = "pwsh.exe" },
+        @{ Script = "strawberry-perl-setup.ps1"; Files = @("perl\bin\perl.exe"); Created = "perl\bin\strawberry-perl.exe" },
+        @{ Script = "font-setup.ps1"; Files = @("a\UDEVGothicHSRFJPDOCEM-Bold.ttf", "readme.txt"); Created = "" }
+    )
+
+    foreach ($case in $cases) {
+        It "$($case.Script) は、必要なファイルがなければ 0 以外を返す" {
+            $workDir = New-TestDirectory
+            try {
+                foreach ($file in $case.Files) { New-Item -ItemType File -Path (Join-Path $workDir $file) -Value "@py -3 %*" -Force | Out-Null }
+                if ($case.Created) {
+                    # pwsh.exe は中身が仮のファイルです。アイコンを作れなくても成功とします。
+                    Invoke-TestSetupScript -Name $case.Script -TargetPath $workDir | Should Be 0
+                    Test-Path (Join-Path $workDir $case.Created) | Should Be $true
+                    foreach ($file in @(Get-ChildItem -LiteralPath $workDir -Recurse -File)) { Remove-Item -LiteralPath $file.FullName -Force }
+                }
+                Invoke-TestSetupScript -Name $case.Script -TargetPath $workDir | Should Not Be 0
+            } finally {
+                Remove-TestDirectory -Path $workDir
+            }
+        }
+    }
+
+    foreach ($lockedPath in @("c\bin\gcc.exe", "portable.perl")) {
+        It "strawberry-perl-setup.ps1 は、$lockedPath を削除できなければ 0 以外を返し、もう一度動かすと残りを削除する" {
+            $workDir = New-TestDirectory
+            $lockedFile = Join-Path $workDir $lockedPath
+            $lock = $null
+            try {
+                foreach ($file in @("perl\bin\perl.exe", "perl\vendor\lib\a.pm", "c\bin\gcc.exe", "portable.perl", "portableshell.bat")) {
+                    New-Item -ItemType File -Path (Join-Path $workDir $file) -Force | Out-Null
+                }
+                if ($env:OS -eq "Windows_NT") { $lock = [IO.File]::Open($lockedFile, "Open", "Read", "None") } else { & chmod 555 (Split-Path $lockedFile) }
+                Invoke-TestSetupScript -Name "strawberry-perl-setup.ps1" -TargetPath $workDir | Should Not Be 0
+                Test-Path -LiteralPath $lockedFile | Should Be $true
+
+                if ($lock) { $lock.Dispose() } else { & chmod 755 (Split-Path $lockedFile) }
+                Invoke-TestSetupScript -Name "strawberry-perl-setup.ps1" -TargetPath $workDir | Should Be 0
+                foreach ($path in @("c", "perl\vendor", "portable.perl", "portableshell.bat")) { Test-Path -LiteralPath (Join-Path $workDir $path) | Should Be $false }
+            } finally {
+                if ($lock) { $lock.Dispose() } elseif ($env:OS -ne "Windows_NT") { & chmod 755 (Split-Path $lockedFile) }
+                Remove-TestDirectory -Path $workDir
+            }
+        }
+    }
+
+    Context "フォントの導入先に利用者のファイルがある場合" {
+        Mock New-Item -ParameterFilter { $Path -like "HKCU:*" } { }
+        Mock Set-ItemProperty { $global:DevbinTestFonts += $Name }
+
+        It "必要なフォントだけを置いて登録し、利用者のファイルを消さない" {
+            $global:DevbinTestFonts = @()
+            $root = New-TestDirectory
+            try {
+                $package = (Import-DevbinDataFile -Path (Join-Path (Get-DevbinSubscriptsDir) "config\packages.psd1")).Packages | Where-Object { $_.PostSetupScript -eq "font-setup.ps1" }
+                $installDir = Join-Path $root "bin"
+                $targetPath = Join-Path $installDir $package.TargetDirectory
+                foreach ($file in @("my-notes.txt", "sub\mine.ttf")) { New-Item -ItemType File -Path (Join-Path $targetPath $file) -Force | Out-Null }
+                $archive = Join-Path $root "font.zip"
+                New-TestArchive -Path $archive -Entries @("LICENSE.txt", "ttf\UDEVGothicHSRFEM-Regular.ttf", "ttf\UDEVGothicHSRFJPDOCEM-Regular.ttf",
+                    "ttf\UDEVGothicHSRFJPDOCEM-Bold.ttf", "ttf\UDEVGothicHSRFJPDOCEM-Italic.ttf", "UDEVGothicHSRFJPDOCEM-BoldItalic.ttf")
+                & (Get-Module Devbin) { param($Archive, $InstallDir, $TempDir, $Package) Invoke-TargetDirectoryExtract -ArchiveFile $Archive -BinDir $InstallDir -TempDir $TempDir -Config $Package } `
+                    $archive $installDir (Join-Path $root "temp") $package | Out-Null
+                # フォントが足りないと、スクリプトは exit 1 で終わります。動かす前に、展開の結果を確かめます。
+                $getFiles = { Get-ChildItem -LiteralPath $targetPath -Recurse -File | ForEach-Object { $_.Name } | Join-SortedText }
+                $expectedFiles = "UDEVGothicHSRFJPDOCEM-Bold.ttf,UDEVGothicHSRFJPDOCEM-BoldItalic.ttf,UDEVGothicHSRFJPDOCEM-Italic.ttf,UDEVGothicHSRFJPDOCEM-Regular.ttf,mine.ttf,my-notes.txt"
+                (& $getFiles) | Should Be $expectedFiles
+
+                # 模擬が効いていないと、利用者のフォントの登録を変えてしまいます。同じ動かし方のスクリプトから、模擬 (Function) が呼ばれることを先に確かめます。
+                $probe = Join-Path $root "probe.ps1"
+                Set-Content -LiteralPath $probe -Encoding ASCII -Value '"$((Get-Command Set-ItemProperty).CommandType) $((Get-Command New-Item).CommandType)"'
+                (& $probe) | Should Be "Function Function"
+
+                & (Join-Path (Get-DevbinSubscriptsDir) "config\templates\font-setup.ps1") -TargetPath $targetPath
+
+                (& $getFiles) | Should Be $expectedFiles
+                $global:DevbinTestFonts.Count | Should Be 4
+            } finally {
+                Remove-Variable -Name DevbinTestFonts -Scope Global -ErrorAction SilentlyContinue
+                Remove-TestDirectory -Path $root
+            }
+        }
+    }
+
+    It "vscode-setup.ps1 は、保存先を決められなければ 0 以外を返す" {
+        $savedProgramData = $env:ProgramData
+        try {
+            $env:ProgramData = ""
+            Invoke-TestSetupScript -Name "vscode-setup.ps1" -TargetPath ([IO.Path]::GetTempPath()) | Should Not Be 0
+        } finally {
+            $env:ProgramData = $savedProgramData
+        }
+    }
+
+    It "Setup-VSBT.ps1 は、MSI の展開の失敗で中断する" {
+        $source = Get-Content (Join-Path (Get-DevbinSubscriptsDir) "Setup-VSBT.ps1") -Raw
+        $source | Should Match 'throw "Failed to extract MSI'
     }
 }

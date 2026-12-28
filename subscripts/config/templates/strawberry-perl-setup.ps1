@@ -17,12 +17,14 @@
 #      改名前の perl や削除済みのモジュールを呼ぶコマンドを PATH に残さないためです。
 #    licenses などのライセンス文書は残します。
 
+Import-Module (Join-Path $PSScriptRoot '..\..\Devbin') -Force -ErrorAction Stop
+
 $binDir = Join-Path $TargetPath "perl\bin"
 $sourcePath = Join-Path $binDir "perl.exe"
 $destPath = Join-Path $binDir "strawberry-perl.exe"
 
 if (Test-Path -LiteralPath $sourcePath) {
-    Move-Item -LiteralPath $sourcePath -Destination $destPath -Force
+    Move-Item -LiteralPath $sourcePath -Destination $destPath -Force -ErrorAction Stop
     Write-Host "Renamed: perl.exe -> strawberry-perl.exe"
 } elseif (Test-Path -LiteralPath $destPath) {
     Write-Host "Already renamed: strawberry-perl.exe"
@@ -40,11 +42,30 @@ Get-ChildItem -LiteralPath $binDir -File | Where-Object {
 }
 
 # 削除対象は $TargetPath からの相対パスです。
+# 一部だけが残ると、起動時に削除済みのモジュールを読み込むことがあるため、1 つでも削除できなければ失敗とします。
+$failed = $false
 $trimTargets = @("c", "perl\vendor", "portable.perl", "portableshell.bat")
 foreach ($relativePath in $trimTargets) {
     $trimPath = Join-Path $TargetPath $relativePath
-    if (Test-Path -LiteralPath $trimPath) {
-        Remove-Item -LiteralPath $trimPath -Recurse -Force
-        Write-Host "Removed: $relativePath"
+    if (Test-Path -LiteralPath $trimPath -PathType Container) {
+        $removal = Remove-DirectoryTree -Path $trimPath
+        if (-not $removal.Success) {
+            Write-Host "Error: Failed to remove ${relativePath}: $($removal.ErrorMessage)" -ForegroundColor Red
+            $failed = $true
+            continue
+        }
+    } elseif (Test-Path -LiteralPath $trimPath) {
+        try {
+            Remove-Item -LiteralPath $trimPath -Force -ErrorAction Stop
+        } catch {
+            Write-Host "Error: Failed to remove ${relativePath}: $($_.Exception.Message)" -ForegroundColor Red
+            $failed = $true
+            continue
+        }
+    } else {
+        continue
     }
+    Write-Host "Removed: $relativePath"
 }
+
+if ($failed) { exit 1 }

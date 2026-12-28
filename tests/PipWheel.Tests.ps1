@@ -69,6 +69,50 @@ Describe "Get-PipWheelPackageNames" {
     }
 }
 
+Describe "python-setup.ps1 の終了コード" {
+
+    # 配布物の置き場所はスクリプトの位置から決まるため、subscripts を一時ディレクトリへ複製して実行します。
+    function Invoke-TestPythonSetup {
+        param([string]$Root)
+        $scriptPath = Join-Path $Root "subscripts\config\templates\python-setup.ps1"
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $scriptPath -TargetPath (Join-Path $Root "python3") | Out-Null
+        return $LASTEXITCODE
+    }
+
+    It "pip を導入できた場合だけ 0 を返す" {
+        $root = New-TestDirectory
+        $savedExitCode = $env:DEVBIN_TEST_EXIT_CODE
+        try {
+            Copy-Item -Path (Get-DevbinSubscriptsDir) -Destination (Join-Path $root "subscripts") -Recurse
+            New-Item -ItemType Directory -Path (Join-Path $root "packages"), (Join-Path $root "python3") -Force | Out-Null
+            $pythonPath = Join-Path $root "python3\python.exe"
+            New-TestConsoleCommand -Path $pythonPath
+            $env:DEVBIN_TEST_EXIT_CODE = "0"
+
+            # pip のソースがない場合
+            Invoke-TestPythonSetup -Root $root | Should Be 1
+
+            New-Item -ItemType File -Path (Join-Path $root "packages\pip-1.tar.gz") -Force | Out-Null
+            Invoke-TestPythonSetup -Root $root | Should Be 0
+
+            # pip install が失敗した場合 (PyPI から取得できない場合など)
+            $env:DEVBIN_TEST_EXIT_CODE = "2"
+            Invoke-TestPythonSetup -Root $root | Should Be 1
+
+            # python.exe を実行できない場合と、ない場合
+            $env:DEVBIN_TEST_EXIT_CODE = "0"
+            Remove-Item -LiteralPath $pythonPath -Force
+            Set-Content -Path $pythonPath -Value "broken" -Encoding ASCII
+            Invoke-TestPythonSetup -Root $root | Should Be 1
+            Remove-Item -LiteralPath $pythonPath -Force
+            Invoke-TestPythonSetup -Root $root | Should Be 1
+        } finally {
+            $env:DEVBIN_TEST_EXIT_CODE = $savedExitCode
+            Remove-TestDirectory -Path $root
+        }
+    }
+}
+
 Describe "Get-PipWheelDownloadSpecs" {
 
     It "検証側と同じ結果を返す (表記ゆれを別物として扱わない)" {

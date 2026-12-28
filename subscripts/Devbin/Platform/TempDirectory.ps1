@@ -9,9 +9,25 @@
 function New-DevbinTempDirectory {
     param([string]$Prefix = "devbin")
 
-    $path = Join-Path ([System.IO.Path]::GetTempPath()) ("$Prefix-" + [Guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Path $path -Force | Out-Null
-    return $path
+    for ($attempt = 1; $attempt -le 10; $attempt++) {
+        $path = Join-Path ([System.IO.Path]::GetTempPath()) ("$Prefix-" + (New-TempDirectoryNumber))
+        if (Test-Path -LiteralPath $path) { continue }
+        try {
+            # -Force を付けないため、確認の直後に同じ名前で作られていれば例外になります。
+            New-Item -ItemType Directory -Path $path -ErrorAction Stop | Out-Null
+            return $path
+        } catch {
+            if (-not (Test-Path -LiteralPath $path)) { throw }
+        }
+    }
+    throw "Failed to create a temporary directory: $Prefix"
+}
+
+# 一時ディレクトリの名前に付ける番号 (8 桁の 16 進数)
+# 配布物をこの下へ展開するため、短くします。長いと、ユーザー名と配布物の中のパスによっては、パスの上限 (259 文字) を超えます。
+# see: https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation
+function New-TempDirectoryNumber {
+    return [Guid]::NewGuid().ToString("N").Substring(0, 8)
 }
 
 # 一時ディレクトリの削除

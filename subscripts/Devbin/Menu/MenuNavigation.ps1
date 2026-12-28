@@ -95,7 +95,8 @@ function Set-AllMenuItemsChecked {
         $shortName = [string]$item.ShortName
         if ([string]::IsNullOrWhiteSpace($shortName)) { continue }
         $State.Checked[$shortName] = $true
-        $State.Reinstall[$shortName] = $false
+        # 壊れている項目は、入れ直しを選びます。
+        $State.Reinstall[$shortName] = ((Get-MenuFlag -Map $State.Statuses -ItemOrName $item) -eq "Broken")
     }
 
     $State.NeedRedraw = $true
@@ -129,19 +130,19 @@ function Toggle-CheckedItem {
         return
     }
     $status = $State.Statuses[$shortName]
-    $isDisabled = $State.Disabled[$shortName]
+    $isLocked = Test-MenuItemLocked -IsDisabled ([bool]$State.Disabled[$shortName]) -DisableReason (Get-MenuDisableReason -State $State -ItemOrName $shortName) -Status $status
     $propagateCheck = $false
 
-    if ($status -eq "Installed" -or $status -eq "Legacy" -or $status -eq "Updateable") {
-        if ($isDisabled) {
-            # 無効化 (Disabled) の場合: 再インストールや選択への遷移を禁止し、選択解除 (アンインストール) のみを許可します。
+    if ($status -ne "NotInstalled") {
+        if ($isLocked) {
+            # 切り替えられない場合: 再インストールや選択への遷移を禁止し、選択解除 (アンインストール) のみを許可します。
             if ($State.Checked[$shortName]) {
                 $State.Reinstall[$shortName] = $false
                 $State.Checked[$shortName] = $false
             }
             # 未選択の場合は状態を変更しません。
         } else {
-            # 状態遷移サイクル: 選択中 (Checked) → 未選択 (Unchecked) → 再インストール (Reinstall) → 選択中 (Checked)
+            # 状態遷移サイクル: 今のまま (Checked) → 選択なし (Unchecked) → 更新 (Reinstall) → 今のまま (Checked)
             if ($State.Checked[$shortName] -and -not $State.Reinstall[$shortName]) {
                 # Checked → Unchecked
                 $State.Checked[$shortName] = $false
@@ -156,8 +157,8 @@ function Toggle-CheckedItem {
             }
         }
     } else {
-        # 未インストールまたは破損状態の場合: 無効化 (Disabled) 項目に対する選択を禁止します。
-        if (-not $isDisabled) {
+        # 未インストールの場合: 切り替えられない項目に対する選択を禁止します。
+        if (-not $isLocked) {
             $newChecked = -not $State.Checked[$shortName]
             $State.Checked[$shortName] = $newChecked
             $propagateCheck = $newChecked
@@ -177,6 +178,11 @@ function Toggle-CheckedItem {
                 if ([string]::IsNullOrWhiteSpace($childName) -or $visited.ContainsKey($childName)) { continue }
                 $deps = if ($child.ContainsKey("DependsOn")) { @($child.DependsOn) } else { @() }
                 if ($deps -contains $current) {
+                    $childStatus = [string](Get-MenuFlag -Map $State.Statuses -ItemOrName $childName -Default "NotInstalled")
+                    # 導入できない項目は選択しません。
+                    if ($childStatus -eq "NotInstalled" -and (Get-MenuFlag -Map $State.Disabled -ItemOrName $childName)) { continue }
+                    # 選択していなかった壊れている項目は、入れ直しを選びます。
+                    if ($childStatus -eq "Broken" -and -not $State.Checked[$childName]) { $State.Reinstall[$childName] = $true }
                     $State.Checked[$childName] = $true
                     $visited[$childName] = $true
                     $queue.Enqueue($childName)

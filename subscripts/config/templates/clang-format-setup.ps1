@@ -1,9 +1,10 @@
 ﻿param([string]$TargetPath)
+$ErrorActionPreference = 'Stop'
 
 $filePath = Join-Path $TargetPath "git-clang-format.bat"
 if (-not (Test-Path $filePath)) {
-    Write-Host "Warning: git-clang-format.bat not found at $filePath" -ForegroundColor Yellow
-    return
+    Write-Host "Error: git-clang-format.bat not found at $filePath" -ForegroundColor Red
+    exit 1
 }
 
 $content = Get-Content -Path $filePath -Raw -Encoding Default

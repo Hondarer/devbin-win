@@ -94,22 +94,14 @@ function Test-ComponentUsesEdge {
     return ($PackageConfig.ContainsKey("Browser") -and [string]$PackageConfig.Browser -eq "Edge")
 }
 
-# EnvVars / EnvVarIsLiteral および Browser 設定に基づいて環境変数を設定します。
-function Set-ComponentEnvVars {
+# EnvVars / EnvVarIsLiteral および Browser 設定に基づいて、設定する環境変数の名前と値を求めます。
+function Resolve-ComponentEnvVars {
     param(
         [string]$InstallDir,
         [hashtable]$PackageConfig
     )
 
     $values = Get-ComponentEnvVarValues -InstallDir $InstallDir -PackageConfig $PackageConfig
-    $appliedVars = @{}
-
-    foreach ($key in $values.Keys) {
-        $value = $values[$key]
-        [Environment]::SetEnvironmentVariable($key, $value, "User")
-        Write-Host "    Set $key=$value"
-        $appliedVars[$key] = $value
-    }
 
     if (Test-ComponentUsesEdge -PackageConfig $PackageConfig) {
         $edgePath = Resolve-EdgeExecutable
@@ -122,15 +114,21 @@ function Set-ComponentEnvVars {
             throw "Microsoft Edge was not found. Install Edge or set a valid BROWSER_PATH/PUPPETEER_EXECUTABLE_PATH before installing $($PackageConfig.ShortName)."
         }
 
-        [Environment]::SetEnvironmentVariable("BROWSER_PATH", $browserPath, "User")
-        [Environment]::SetEnvironmentVariable("PUPPETEER_EXECUTABLE_PATH", $puppeteerPath, "User")
-        Write-Host "    Set BROWSER_PATH=$browserPath"
-        Write-Host "    Set PUPPETEER_EXECUTABLE_PATH=$puppeteerPath"
-        $appliedVars["BROWSER_PATH"] = $browserPath
-        $appliedVars["PUPPETEER_EXECUTABLE_PATH"] = $puppeteerPath
+        $values["BROWSER_PATH"] = $browserPath
+        $values["PUPPETEER_EXECUTABLE_PATH"] = $puppeteerPath
     }
 
-    return $appliedVars
+    return $values
+}
+
+# 部品の環境変数を設定します。
+function Set-ComponentEnvVars {
+    param([hashtable]$Values)
+
+    foreach ($key in $Values.Keys) {
+        [Environment]::SetEnvironmentVariable($key, $Values[$key], "User")
+        Write-Host "    Set $key=$($Values[$key])"
+    }
 }
 
 # コンポーネントに関連する環境変数を削除します。

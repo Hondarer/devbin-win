@@ -1,6 +1,7 @@
 ﻿# Python 事後セットアップ スクリプト
 # Python 組み込みパッケージ (embeddable package) のセットアップを実行
 # パラメーター: $TargetPath - Python のインストール先ディレクトリ
+# 終了コード: pip を導入できなければ 1。呼び出し元は、0 以外を導入の失敗として扱います。
 
 param(
     [Parameter(Mandatory=$true)]
@@ -123,13 +124,13 @@ foreach ($pthFile in $pthFiles) {
 $pipArchiveFile = Get-ChildItem (Join-Path $devbinContext.PackagesDir "pip-*.tar.gz") | Select-Object -First 1
 $pipArchivePath = if ($pipArchiveFile) { $pipArchiveFile.FullName } else { "" }
 if (-not $pipArchivePath -or -not (Test-Path $pipArchivePath)) {
-    Write-Host "Warning: pip source tarball not found at $pipArchivePath, skipping pip installation"
-    Write-Host "Python post-setup completed."
-    return
+    Write-Host "Error: pip source tarball not found in $($devbinContext.PackagesDir)"
+    exit 1
 }
 
 # pip のインストール処理
 Write-Host "Installing pip..."
+$pipInstalled = $false
 $pythonExe = Join-Path $TargetPath "python.exe"
 if (Test-Path $pythonExe) {
     $extractRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("devbin-pip-src-" + [guid]::NewGuid().ToString("N"))
@@ -230,12 +231,13 @@ with tarfile.open(archive_path, 'r:gz') as archive:
         }
 
         if ($installExitCode -eq 0) {
+            $pipInstalled = $true
             Write-Host "Python core packages including pytest installed successfully"
         } else {
-            Write-Host "Warning: Python core package installation may have issues (exit code: $installExitCode)"
+            Write-Host "Error: Failed to install Python core packages (exit code: $installExitCode)"
         }
     } catch {
-        Write-Host "Warning: Failed to install pip: $($_.Exception.Message)"
+        Write-Host "Error: Failed to install pip: $($_.Exception.Message)"
     } finally {
         if ($hadPythonHome) {
             $env:PYTHONHOME = $originalPythonHome
@@ -252,7 +254,11 @@ with tarfile.open(archive_path, 'r:gz') as archive:
         }
     }
 } else {
-    Write-Host "Warning: python.exe not found, skipping pip installation"
+    Write-Host "Error: python.exe not found, cannot install pip"
+}
+
+if (-not $pipInstalled) {
+    exit 1
 }
 
 Write-Host "Python post-setup completed."

@@ -14,11 +14,8 @@ function Invoke-NativeInstallerExtract {
     Unblock-ArchiveFile $ArchiveFile
 
     $installerName = if ($Config.TargetName) { [string]$Config.TargetName } else { Split-Path $ArchiveFile -Leaf }
-    if (-not (Test-Path -LiteralPath $TempDir)) {
-        New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
-    }
     $installerPath = Join-Path $TempDir $installerName
-    Copy-Item -LiteralPath $ArchiveFile -Destination $installerPath -Force
+    Copy-ComponentFile -SourcePath $ArchiveFile -DestinationPath $installerPath
 
     $version = if ($Config.ContainsKey("Version")) { [string]$Config.Version } else { "" }
     $installArgs = @(@($Config.InstallArguments) | Where-Object { $null -ne $_ } | ForEach-Object { ([string]$_).Replace("<Version>", $version) })
@@ -191,24 +188,10 @@ function Copy-MsiImageFile {
     if (-not (Test-Path -LiteralPath $sourceDir -PathType Container)) {
         throw "Directory not found in MSI image: $extractPath"
     }
-    $sourceDir = (Resolve-Path -LiteralPath $sourceDir).Path
 
     $filePattern = if ($Config.ContainsKey("FilePattern")) { [string]$Config.FilePattern } else { "" }
-    $files = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -File |
-        Where-Object { [string]::IsNullOrEmpty($filePattern) -or $_.Name -match $filePattern })
-    if ($files.Count -eq 0) {
-        throw "No file matched in MSI image: $extractPath ($filePattern)"
-    }
-
-    foreach ($file in $files) {
-        $relativePath = $file.FullName.Substring($sourceDir.Length).TrimStart('\', '/')
-        $destinationPath = Join-Path $BinDir $relativePath
-        $destinationDir = Split-Path $destinationPath -Parent
-        if ($destinationDir -and -not (Test-Path -LiteralPath $destinationDir)) {
-            New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null
-        }
-        Copy-Item -LiteralPath $file.FullName -Destination $destinationPath -Force
-        Unblock-ArchiveFile $destinationPath
+    foreach ($relativePath in @(Copy-ExtractedFiles -SourceDir $sourceDir -DestinationDir $BinDir -FilePattern $filePattern)) {
+        Unblock-ArchiveFile (Join-Path $BinDir $relativePath)
         Write-Host "    Copied $relativePath to bin directory"
     }
 }
@@ -298,8 +281,7 @@ function Invoke-BurnMsiExtractExtract {
 
             $relativePath = $payload.GetAttribute("FilePath") -replace '/', '\'
             $destinationPath = Join-Path $packageDir $relativePath
-            New-Item -ItemType Directory -Path (Split-Path $destinationPath -Parent) -Force | Out-Null
-            Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Force
+            Copy-ComponentFile -SourcePath $sourcePath -DestinationPath $destinationPath
             if (-not $msiPath -and $relativePath -match '\.msi$') {
                 $msiPath = $destinationPath
             }
@@ -476,12 +458,9 @@ function Invoke-SelfExtractingArchiveExtract {
                     -ScriptDir $ScriptDir
                 $destPath = Join-Path $BinDir $fileEntry.Destination
 
-                if (Test-Path -LiteralPath $sourcePath -PathType Leaf) {
-                    Copy-Item -LiteralPath $sourcePath -Destination $destPath -Force
-                    Write-Host "      Copied: $($fileEntry.Destination)"
-                } else {
-                    Write-Host "      Warning: File not found: $sourcePath" -ForegroundColor Yellow
-                }
+                Register-ComponentPlacement -Paths @($destPath)
+                Copy-ComponentFile -SourcePath $sourcePath -DestinationPath $destPath
+                Write-Host "      Copied: $($fileEntry.Destination)"
             }
         }
 
@@ -529,13 +508,8 @@ function Invoke-InnoSetupExtract {
 
     $targetPath = Join-Path $BinDir $Config.TargetDirectory
 
-    # 既存のターゲットディレクトリが存在する場合は削除
-    if (Test-Path $targetPath) {
-        Remove-Item $targetPath -Recurse -Force
-    }
-
-    # 展開済みサブディレクトリを配置先へ移動
-    Move-Item -Path $sourcePath -Destination $targetPath -Force
+    # 展開済みサブディレクトリの内容を配置先へコピー。以前の版のファイルは導入の前に削除されているため、残っているファイルは消さずに重ねる。
+    Copy-ExtractedFiles -SourceDir $sourcePath -DestinationDir $targetPath | Out-Null
     Write-Host "    Extracted to: $targetPath"
 
     # 一時ディレクトリの削除
@@ -590,13 +564,19 @@ function Invoke-VSBuildToolsExtract {
     Write-Host "      Output: $outputPath`n"
 
     try {
-        & $vsbtScript @params
+        # Setup-VSBT.ps1 は、出力先のほかに、環境変数を設定するスクリプトを bin の直下へ置きます。
+        $environmentScripts = @(foreach ($target in ([string]$vsbtConfig.Target -split ",")) {
+            foreach ($extension in @("cmd", "ps1")) { Join-Path $BinDir "Add-VSBT-Env-$($target.Trim()).$extension" }
+        })
+        Register-ComponentPlacement -Paths $environmentScripts
 
-        if ($LASTEXITCODE -eq 0 -or $null -eq $LASTEXITCODE) {
+        $exitCode = Invoke-VsBuildToolsScript -ScriptPath $vsbtScript -Parameters $params
+
+        if ($exitCode -eq 0) {
             Write-Host "    $($Config.DisplayName) setup completed" -ForegroundColor Green
             return $true
         } else {
-            Write-Host "    Setup-VSBT.ps1 exited with code $LASTEXITCODE" -ForegroundColor Yellow
+            Write-Host "    Setup-VSBT.ps1 exited with code $exitCode" -ForegroundColor Yellow
             return $false
         }
     } catch {

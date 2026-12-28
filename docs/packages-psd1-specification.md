@@ -95,7 +95,7 @@ DependsOn = @("mingw64-libwinpthread", "mingw64-libgcc", "mingw64-libstdcxx", "m
 ```
 
 依存先がメニューで `External` (`DisableIfCommand`、`DisableIfFont`、`DisableIfSystemFiles` で devbin-win 外部に導入済みと判定) の場合は、依存を満たしているものとして扱い、依存先を選択していなくても依存元を導入できます。依存先は新たに導入しません。
-完全オフラインモードで資材が無い `Unavailable` の依存先は、依存を満たしているとはみなしません。
+完全オフラインモードで資材が無い `Unavailable` の依存先は、依存を満たしているとはみなしません。導入済みの依存元を今のまま残すことはできます。
 
 ### PathDirs
 
@@ -159,6 +159,7 @@ EnvVars = @{ "PLANTUML_HOME" = "" }        # $InstallDir そのもの
 ### DetectFiles
 
 インストール済みかどうかをファイルシステムで確認するためのファイルパスを指定します (マニフェストが存在しない場合のフォールバックや、レガシーインストール検出に使用)。
+配置の場所を変える時は、`DetectFiles` も変えてください。導入済みの環境で `Updateable` と判定し、古い場所のファイルを削除してから入れ直します。
 
 ```powershell
 DetectFiles = @("jdk-25\bin\java.exe")
@@ -169,6 +170,7 @@ DetectFiles = @("plantuml.jar", "plantuml.cmd")
 
 `$true` に設定すると CLI メニューに表示されず、他のコンポーネントの依存関係として自動的にインストールおよびアンインストールされます。
 GNU Make が依存する MinGW ランタイム DLL パッケージ (`mingw64-libgcc` など) に使用します。
+導入済みの部品が必要とするものは、依存元の更新を選ばない場合も、適用の時に定義の版へ更新します。
 
 ```powershell
 Hidden = $true   # メニュー非表示・自動管理
@@ -201,7 +203,7 @@ packages フォルダーの版で入れ直したい場合は、メニューで�
 これらのファイルはマニフェストのファイル一覧に含まれないため、指定しないとアンインストール後に残ります。
 ワイルドカードはファイル名の部分にだけ使用できます。
 他のコンポーネントがマニフェストに記録しているファイルは削除しません。
-実行中のプロセスが使用しているファイルは削除できないため、警告を表示して処理を続けます。
+実行中のプロセスが使用しているファイルがあれば、ほかのファイルと同じく、適用を始めずに対象を表示します。
 
 ```powershell
 # GitHub Copilot CLI の例: 自己更新時に旧版を copilot.exe.old-<数値>-<数値> へ退避する
@@ -345,6 +347,8 @@ packages フォルダー内の旧バージョンのアーカイブを見つけ�
 
 SourceForge の URL は自動的に実際のダウンロード URL に変換されます。
 
+取得に失敗した場合は、5 秒おきに、合わせて 3 回まで試します。3 回とも失敗した場合だけ、取得の失敗とします。
+
 `DownloadHeaders` を指定すると、`Get-Packages.ps1` はそのハッシュテーブルを `Invoke-WebRequest -Headers` に渡します。
 通常は指定不要ですが、配布元がブラウザー相当の `User-Agent` や元ページの `Referer` を要求する場合に使用します。
 
@@ -358,6 +362,7 @@ DownloadHeaders = @{
 `DownloadFileName` を省略した場合、`Get-Packages.ps1` は URL から保存ファイル名を決定します。
 `Version` が空ではない場合、保存ファイル名に同一バージョンが含まれていなければ、拡張子の直前に `-<Version>` を付与して packages フォルダー内の保存名を正規化します。
 バージョン比較では、ピリオド (`.`)、アンダースコア (`_`)、ハイフン (`-`) の区切り文字の差異を同一と判定します (例: `2.1.5` と `2_1_5`)。
+更新の判定では、区切りごとに数字の大小で比べます。数字の後に英字が続く区切りは、数字が同じなら、英字のある版を新しいとします (例: `0.3.25a` < `0.3.27` < `0.3.27a`)。
 
 `ArchivePattern` は、配布元の元ファイル名ではなく、packages フォルダーへ保存される最終ファイル名に一致するように定義してください。
 現行版だけに固定せず、旧バージョンの保存名にも一致させてください。`Get-Packages.ps1` は同一パターンの旧ファイルを削除します。
@@ -389,7 +394,7 @@ DownloadHeaders = @{
 ```
 
 `ZipEntry` は、`ArchivePattern` に一致する ZIP アーカイブの中から `Path` のエントリを読み取り、`Pattern` に最初に一致した文字列をバージョンとして使用します。
-該当する ZIP が `packages` に存在しない場合は、空文字列または `Version` の値にフォールバックするため、自動的な `Updateable` 判定は行われません。
+使用するのは、定義の版と一致する ZIP だけです。該当する ZIP が `packages` に存在しない場合は、`Version`、`DownloadVersion` の順に、空でない値を使用します。
 
 ## 戦略別の定義例
 
@@ -439,9 +444,11 @@ MSYS2 MinGW パッケージの例 (RenameFiles 使用):
     ExtractPath = "bin"
     FilePattern = "^mingw32-make\.exe$"
     RenameFiles = @{ "mingw32-make.exe" = "make.exe" }
-    DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
+    DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
 }
 ```
+
+MSYS2 のパッケージは、本体の `repo.msys2.org` から取得します。要求のたびに別のサーバーへ振り分ける配布元は、一部のサーバーが取得を拒むことがあるため、使いません。
 
 MSYS2 パッケージは展開するとルート フォルダーが 1 つだけ含まれる構造になります。
 mingw パッケージは `mingw64/`、msys パッケージは `usr/` がルートです。
@@ -510,8 +517,10 @@ ZIP を展開後、指定されたディレクトリ名で配置します。
 
 **追加パラメーター**:
 - `TargetDirectory` (必須): ターゲットディレクトリ名
+- `FilePattern` (オプション): 配置するファイル名の正規表現。省略時はすべてのファイル
+- `Flatten` (オプション): サブディレクトリのファイルも、ターゲットディレクトリの直下へ配置 (ブール値)
 - `UseLongPathSupport` (オプション): 長いパス対応を有効化 (ブール値)
-- `PostSetupScript` (オプション): 後処理スクリプトのファイル名 (subscripts/config/templates 内)
+- `PostSetupScript` (オプション): 後処理スクリプトのファイル名 (subscripts/config/templates 内)。利用者のファイルがあり得るため、不要なファイルはスクリプトで消さず、`FilePattern` で除いてください。0 以外の終了コードは、コンポーネントの導入の失敗として扱います。コンポーネントを使えなくなる失敗では 0 以外を返し、使用に影響しない失敗は警告だけにします
 - `PostExtract` (オプション): 後処理の定義
 
 ### PostInstallScripts / PostUninstallScripts
@@ -875,6 +884,20 @@ packages.psd1 の `Packages` 配列に新しいパッケージ定義を追加す
 3. packages.psd1 に定義を追加
 
 詳細は [extract-strategies-specification.md](./extract-strategies-specification.md) を参照してください。
+
+## パッケージを一覧から除く場合
+
+`packages.psd1` から定義を除くと、その部品は廃止した部品になります。
+導入済みの環境で新しい版を適用すると、導入の記録を使って削除します。`Hidden` の部品に限らず、メニューに表示する部品も対象です。
+`ShortName` を変えた場合も、古い名前の部品は廃止した部品になります。
+何を置き換えたかを、定義に書く必要はありません。
+
+次の部品を除く時は、注意が必要です。
+
+- `PostUninstallScripts` を持つ部品: 定義がなくなるため、後処理のスクリプトを実行できません。スクリプトが行う後始末 (Windows Terminal のプロファイルの削除など) が必要な場合は、別の方法を用意してください。フォントの登録は、スクリプトではなく削除の処理が解除するため、廃止した部品でも残りません。
+- `bin` の外へ導入する部品 (`InstallRoot` を指定した部品): ファイルの一覧を記録していないため、登録だけを解除します。本体は残ります。
+
+削除の規則は、[Setup-Bin.ps1 設計書](./setup-bin-design.md#廃止した部品) を参照してください。
 
 ## 組で更新するパッケージ
 

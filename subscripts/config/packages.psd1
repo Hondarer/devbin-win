@@ -373,7 +373,7 @@
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "\.dll$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst"
+            DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -391,7 +391,7 @@
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "\.dll$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst"
+            DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst"
             DependsOn = @("mingw64-libwinpthread")
             PathDirs = @()
             EnvVars = @{}
@@ -409,7 +409,7 @@
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "\.dll$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst"
+            DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst"
             DependsOn = @("mingw64-libgcc", "mingw64-libwinpthread")
             PathDirs = @()
             EnvVars = @{}
@@ -427,7 +427,7 @@
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "\.dll$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst"
+            DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst"
             DependsOn = @("mingw64-libwinpthread")
             PathDirs = @()
             EnvVars = @{}
@@ -445,7 +445,7 @@
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "\.dll$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libatomic-16.2.0-7-any.pkg.tar.zst"
+            DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libatomic-16.2.0-7-any.pkg.tar.zst"
             DependsOn = @("mingw64-libwinpthread")
             PathDirs = @()
             EnvVars = @{}
@@ -463,7 +463,7 @@
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "\.dll$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libquadmath-16.2.0-7-any.pkg.tar.zst"
+            DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libquadmath-16.2.0-7-any.pkg.tar.zst"
             DependsOn = @("mingw64-libgcc")
             PathDirs = @()
             EnvVars = @{}
@@ -481,7 +481,7 @@
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "\.dll$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst"
+            DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -499,7 +499,7 @@
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "\.dll$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst"
+            DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -518,7 +518,7 @@
             ExtractPath = "bin"
             FilePattern = "^mingw32-make\.exe$"
             RenameFiles = @{ "mingw32-make.exe" = "make.exe" }
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
+            DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
             DependsOn = @("mingw64-libwinpthread", "mingw64-libgcc", "mingw64-libstdcxx", "mingw64-libgomp", "mingw64-libatomic", "mingw64-libquadmath", "mingw64-libiconv", "mingw64-gettext-runtime")
             PathDirs = @()
             EnvVars = @{}
@@ -1066,18 +1066,14 @@ endlocal
             Version = "2.2.0.2"
             ArchivePattern = "^UDEVGothic_HSRF_EM_v\d+(?:\.\d+)+\.zip$"
             ExtractStrategy = "TargetDirectory"
+            FilePattern = "^UDEVGothicHSRFJPDOCEM-(Regular|Bold|Italic|BoldItalic)\.ttf$"
+            Flatten = $true
             TargetDirectory = "fonts\UDEVGothicHSRFJPDOCEM"
             PostSetupScript = "font-setup.ps1"
             DownloadUrl = "https://github.com/Hondarer/udev-gothic-rf/releases/download/v2.2.0.2/UDEVGothic_HSRF_EM_v2.2.0.2.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
-            PostUninstallScripts = @(
-                @{
-                    Path = "config\templates\font-uninstall.ps1"
-                    Arguments = @("-InstallDir", "<InstallDir>")
-                }
-            )
             DetectFiles = @("fonts\UDEVGothicHSRFJPDOCEM\UDEVGothicHSRFJPDOCEM-Regular.ttf")
             DisableIfFont = "UDEV Gothic HSRFJPDOCEM"
             DefaultChecked = $true
@@ -1381,7 +1377,7 @@ endlocal
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             FilePattern = "^iconv\.exe$"
-            DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-iconv-1.19.1-1-any.pkg.tar.zst"
+            DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-iconv-1.19.1-1-any.pkg.tar.zst"
             DependsOn = @("mingw64-libiconv")
             PathDirs = @()
             EnvVars = @{}

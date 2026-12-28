@@ -177,6 +177,25 @@ Describe "npm のグローバル ツリーの参照" {
 
 Describe "Invoke-NpmCli" {
 
+    It "標準エラーへの出力だけでは例外にせず、終了コードを返す" {
+        $workDir = New-TestDirectory
+        $savedExitCode = $env:DEVBIN_TEST_EXIT_CODE
+        $savedPreference = $global:ErrorActionPreference
+        try {
+            $commandPath = Join-Path $workDir "npm.exe"
+            New-TestConsoleCommand -Path $commandPath
+            $env:DEVBIN_TEST_EXIT_CODE = "0"
+            $global:DevbinNpmTestArgs = @{ NpmCommandPath = $commandPath; Arguments = @("install") }
+            $global:ErrorActionPreference = "Stop"
+            InModuleScope DevbinNpm { Invoke-NpmCli @global:DevbinNpmTestArgs } | Should Be 0
+        } finally {
+            $global:ErrorActionPreference = $savedPreference
+            $env:DEVBIN_TEST_EXIT_CODE = $savedExitCode
+            Remove-Variable -Name DevbinNpmTestArgs -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
     It "npm と同じディレクトリの node.exe を実行中だけ PATH の先頭に加える" {
         $binDir = New-TestDirectory
         $originalPath = $env:PATH

@@ -370,11 +370,70 @@ Describe "Save-DownloadedFile" {
             Set-Content -Path $outputPath -Value "original" -Encoding Ascii
 
             InModuleScope Devbin {
-                Mock Invoke-WebRequest { throw "network error" }
+                Mock Invoke-WebRequest {
+                    [IO.File]::WriteAllText($OutFile, "partial")
+                    throw "network error"
+                }
+                Mock Start-Sleep { }
             }
 
             (Save-DownloadedFile -Url "https://example.com/tool.zip" -OutputPath $outputPath -Force) | Should Be $false
             (Get-Content $outputPath -Raw).Trim() | Should Be "original"
+            (Test-Path "$outputPath.download") | Should Be $false
+        } finally {
+            Remove-TestDirectory -Path $dir
+        }
+    }
+
+    foreach ($failures in 0..3) {
+        It "取得が $failures 回失敗した場合に、3 回まで 5 秒おきに試す" {
+            $dir = New-TestDirectory
+            try {
+                $outputPath = Join-Path $dir "tool.zip"
+                # モックはモジュールの中で動くため、回数はグローバル変数で受け渡す
+                $global:DevbinTestDownload = @{ Remaining = $failures; Requests = 0; Waits = @() }
+                InModuleScope Devbin {
+                    Mock Invoke-WebRequest {
+                        $global:DevbinTestDownload.Requests++
+                        if ($global:DevbinTestDownload.Remaining -gt 0) {
+                            $global:DevbinTestDownload.Remaining--
+                            [IO.File]::WriteAllText($OutFile, "partial")
+                            throw "(403) Forbidden"
+                        }
+                        [IO.File]::WriteAllText($OutFile, "downloaded")
+                    }
+                    Mock Start-Sleep { $global:DevbinTestDownload.Waits += $Seconds }
+                }
+                $result = Save-DownloadedFile -Url "https://example.com/tool.zip" -OutputPath $outputPath
+                $counts = $global:DevbinTestDownload
+
+                $result | Should Be ($failures -lt 3)
+                $counts.Requests | Should Be ([math]::Min($failures + 1, 3))
+                ($counts.Waits -join ",") | Should Be ((@(5, 5) | Select-Object -First $failures) -join ",")
+                (Test-Path $outputPath) | Should Be ($failures -lt 3)
+                if ($failures -lt 3) {
+                    [IO.File]::ReadAllText($outputPath) | Should Be "downloaded"
+                }
+                (Test-Path "$outputPath.download") | Should Be $false
+            } finally {
+                Remove-Variable -Name DevbinTestDownload -Scope Global -ErrorAction SilentlyContinue
+                Remove-TestDirectory -Path $dir
+            }
+        }
+    }
+
+    It "保存先へ配置できない場合は、取得し直さない" {
+        $dir = New-TestDirectory
+        try {
+            $outputPath = Join-Path $dir "tool.zip"
+            InModuleScope Devbin {
+                Mock Invoke-WebRequest { [IO.File]::WriteAllText($OutFile, "downloaded") }
+                Mock Move-Item { throw "access denied" }
+                Mock Start-Sleep { throw "should not wait" }
+            }
+
+            (Save-DownloadedFile -Url "https://example.com/tool.zip" -OutputPath $outputPath) | Should Be $false
+            Assert-MockCalled Invoke-WebRequest -ModuleName Devbin -Times 1 -Exactly -Scope It
             (Test-Path "$outputPath.download") | Should Be $false
         } finally {
             Remove-TestDirectory -Path $dir
@@ -458,11 +517,13 @@ param(
     [string]$SDKVersion,
     [string]$Target,
     [string]$HostArch,
+    [string]$DownloadsPath,
     [switch]$DownloadOnly,
     [switch]$AcceptLicense,
     [switch]$SkipDevbinModuleImport
 )
 $global:DevbinTestVsbtDownloadSkippedImport = [bool]$SkipDevbinModuleImport
+$global:DevbinTestVsbtDownloadPath = [string]$DownloadsPath
 '@
             Set-Content -LiteralPath (Join-Path $dir "Setup-VSBT.ps1") -Value $fakeScript -Encoding UTF8
             $global:DevbinTestVsbtDownloadSkippedImport = $false
@@ -480,8 +541,11 @@ $global:DevbinTestVsbtDownloadSkippedImport = [bool]$SkipDevbinModuleImport
 
             $result.Success | Should Be $true
             $global:DevbinTestVsbtDownloadSkippedImport | Should Be $true
+            # 実行したフォルダーによらず、導入の処理と同じ場所です。
+            $global:DevbinTestVsbtDownloadPath | Should Be (Join-Path (Split-Path -Parent $dir) "packages\vsbt")
         } finally {
             Remove-Variable -Name DevbinTestVsbtDownloadSkippedImport -Scope Global -ErrorAction SilentlyContinue
+            Remove-Variable -Name DevbinTestVsbtDownloadPath -Scope Global -ErrorAction SilentlyContinue
             Remove-TestDirectory -Path $dir
         }
     }
@@ -538,6 +602,29 @@ $global:DevbinTestVsbtExtractDownloadsPath = [string]$DownloadsPath
             Remove-Variable -Name DevbinTestVsbtExtractDownloadsPath -Scope Global -ErrorAction SilentlyContinue
             Remove-Variable -Name DevbinTestVsbtExtractDir -Scope Global -ErrorAction SilentlyContinue
             Remove-Variable -Name DevbinTestVsbtExtractConfig -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $dir
+        }
+    }
+
+    It "取得と導入の成否を、スクリプトが返した終了コードだけで判定し、出力を戻り値に混ぜない" {
+        $dir = New-TestDirectory
+        try {
+            $package = @{ ShortName = "vsbt"; DisplayName = "vsbt"; ExtractedName = "vsbt"; ExtractStrategy = "VSBuildTools"; VSBTConfig = @{ MSVCVersion = "1"; SDKVersion = "1"; Target = "x64"; HostArch = "x64" } }
+            foreach ($case in @(@{ Last = "exit 1"; Expected = $false }, @{ Last = "throw 'x'"; Expected = $false }, @{ Last = ""; Expected = $true })) {
+                Set-Content -LiteralPath (Join-Path $dir "Setup-VSBT.ps1") -Encoding ASCII -Value "Write-Output 'line'`n$($case.Last)"
+                # 以前のコマンドの終了コードが残っている状態です。
+                $global:LASTEXITCODE = if ($case.Expected) { 5 } else { 0 }
+                $result = @(Invoke-ExtractStrategy -PackageConfig $package -BinDir $dir -ScriptDir $dir)
+                ($result -join ",") | Should Be ([string]$case.Expected)
+
+                if ($case.Last -match "throw") { continue }
+                $global:LASTEXITCODE = if ($case.Expected) { 5 } else { 0 }
+                $result = @(Invoke-VsBuildToolsDownload -PackageConfig $package -SubscriptsDir $dir)
+                (@($result | ForEach-Object { $_.Success }) -join ",") | Should Be ([string]$case.Expected)
+                $result.Count | Should Be 1
+            }
+        } finally {
+            $global:LASTEXITCODE = 0
             Remove-TestDirectory -Path $dir
         }
     }
@@ -625,9 +712,9 @@ Describe "取得処理の一本化" {
 
     It "npm の実装は子モジュールに分かれている" {
         $npmDir = Join-Path $subscriptsDir "Devbin\Packages\Npm"
-        $files = @(Get-ChildItem $npmDir -Filter "*.ps1" | ForEach-Object { $_.Name } | Sort-Object)
+        $files = Get-ChildItem $npmDir -Filter "*.ps1" | ForEach-Object { $_.Name } | Join-SortedText
 
-        ($files -join ",") | Should Be "NpmCacheBuild.ps1,NpmCacheLayout.ps1,NpmCacheVerify.ps1,NpmGlobalPackages.ps1"
+        $files | Should Be "NpmCacheBuild.ps1,NpmCacheLayout.ps1,NpmCacheVerify.ps1,NpmGlobalPackages.ps1"
         (Test-Path (Join-Path $subscriptsDir "Setup-NpmCache.psm1")) | Should Be $false
     }
 }
@@ -675,6 +762,49 @@ Describe "VSBT 環境スクリプトのテンプレート" {
         ($content -match '\{\{') | Should Be $false
         ($content -match 'set "TARGET_ARCH=arm64"') | Should Be $true
         ($content -match 'set "TARGET_SDK_VERSION=10\.0\.26100\.0"') | Should Be $true
+    }
+
+    It "取得したファイルの内容を、1 バイトずつではなく配列のまま返す" {
+        $vsbtPath = Join-Path (Get-DevbinSubscriptsDir) "Setup-VSBT.ps1"
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($vsbtPath, [ref]$null, [ref]$null)
+        foreach ($name in @("Get-FileHash256", "Invoke-Download")) {
+            $functionAst = @($ast.FindAll({
+                param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
+            }, $true)) | Select-Object -First 1
+            . ([scriptblock]::Create($functionAst.Extent.Text))
+        }
+
+        $dir = New-TestDirectory
+        try {
+            $DownloadsPath = Join-Path $dir "cache"
+            $TempExtractPath = Join-Path $dir "temp"
+            New-Item -ItemType Directory -Path $DownloadsPath, $TempExtractPath -Force | Out-Null
+            $source = Join-Path $dir "source.bin"
+            $bytes = [byte[]](1..100)
+            [System.IO.File]::WriteAllBytes($source, $bytes)
+            $arguments = @{ Url = "file:///" + $source.Replace('\', '/').TrimStart('/'); Sha256 = (Get-FileHash256 -Data $bytes); FileName = "a.bin" }
+
+            $cachePath = Join-Path $DownloadsPath "a.bin"
+
+            foreach ($cached in @($false, $true)) {
+                if (-not $cached) { Remove-Item -LiteralPath $cachePath -ErrorAction SilentlyContinue }
+                @(Invoke-Download @arguments | ForEach-Object { 1 }).Count | Should Be 1
+
+                if (-not $cached) { Remove-Item -LiteralPath $cachePath }
+                $data = Invoke-Download @arguments
+                ($data -is [byte[]]) | Should Be $true
+                [Convert]::ToBase64String($data) | Should Be ([Convert]::ToBase64String($bytes))
+            }
+        } finally {
+            Remove-TestDirectory -Path $dir
+        }
+    }
+
+    It "vsbt-env.cmd.template に、英数字と記号以外の文字がない" {
+        # コマンド プロンプトは .cmd を現在のコード ページで読みます。UTF-8 の日本語があると、コメントの一部がコマンドとして実行されます。
+        $bytes = [System.IO.File]::ReadAllBytes((Join-Path $templateDir "vsbt-env.cmd.template"))
+        @($bytes | Where-Object { $_ -gt 127 }).Count | Should Be 0
     }
 
     It "生成する .cmd の改行を CRLF にそろえ、末尾を改行で終える" {

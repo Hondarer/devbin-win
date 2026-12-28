@@ -78,6 +78,40 @@ Describe "New-DevbinTempDirectory / Remove-DevbinTempDirectory" {
         }
     }
 
+    It "番号を 8 桁にして、展開するパスを短くする" {
+        $path = New-DevbinTempDirectory -Prefix "devbin-test"
+        try {
+            ((Split-Path $path -Leaf) -cmatch '^devbin-test-[0-9a-f]{8}$') | Should Be $true
+        } finally {
+            Remove-DevbinTempDirectory -Path $path
+        }
+    }
+
+    # モックが、この後のテストに残らないように分けます。
+    Context "番号が重なる場合" {
+
+        It "番号が重なれば、ほかの一時ディレクトリを使わずに、別の番号で作り直す" {
+            $global:DevbinTestTempNumbers = New-Object System.Collections.Queue
+            $first = $null
+            $second = $null
+            try {
+                $first = New-DevbinTempDirectory -Prefix "devbin-test"
+                $usedNumber = (Split-Path $first -Leaf).Substring("devbin-test-".Length)
+                $otherNumber = [Guid]::NewGuid().ToString("N").Substring(0, 8)
+                foreach ($number in @($usedNumber, $usedNumber, $otherNumber)) { $global:DevbinTestTempNumbers.Enqueue($number) }
+                Mock -ModuleName Devbin New-TempDirectoryNumber { $global:DevbinTestTempNumbers.Dequeue() }
+
+                $second = New-DevbinTempDirectory -Prefix "devbin-test"
+
+                (Split-Path $second -Leaf) | Should Be "devbin-test-$otherNumber"
+                $global:DevbinTestTempNumbers.Count | Should Be 0
+            } finally {
+                foreach ($path in @($first, $second)) { if ($path) { Remove-DevbinTempDirectory -Path $path } }
+                Remove-Variable -Name DevbinTestTempNumbers -Scope Global -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
     It "作った一時ディレクトリを中身ごと消す" {
         $path = New-DevbinTempDirectory -Prefix "devbin-test"
         New-Item -ItemType File -Path (Join-Path $path "a.txt") -Force | Out-Null
@@ -248,6 +282,292 @@ Describe "Windows Terminal の設定読み込み" {
         } finally {
             Remove-TestDirectory -Path $root
         }
+    }
+}
+
+Describe "Remove-FileWithRetry と Copy-FileWithRetry" {
+
+    # 使用中のファイルの代わりに、Linux では書き込めないフォルダーのファイルを使います。どちらも、待っている間に解除します。
+    $isWindowsHost = [System.IO.Path]::DirectorySeparatorChar -eq '\'
+    if (-not $isWindowsHost) {
+        Mock Test-SharingViolation -ModuleName Devbin { return $true }
+        Mock Convert-ToLongPath -ModuleName Devbin { return $Path }
+    }
+    Mock Start-Sleep -ModuleName Devbin {
+        $global:DevbinTestSleeps++
+        if ($global:DevbinTestSleeps -eq $global:DevbinTestReleaseAt) { & $global:DevbinTestRelease }
+    }
+
+    foreach ($kind in @("ファイル", "フォルダー")) {
+        It "短い間だけ使用中のファイルは、少し待って削除する。使用中のままなら、数回で失敗とする ($kind)" {
+            foreach ($releaseAt in @(1, 0)) {
+                $directory = New-TestDirectory
+                $target = Join-Path $directory "fonts"
+                $file = Join-Path $target "a.ttf"
+                New-Item -ItemType File -Path $file -Force | Out-Null
+                if ($isWindowsHost) {
+                    $global:DevbinTestLock = [System.IO.File]::Open($file, "Open", "Read", "Read")
+                    $global:DevbinTestRelease = { $global:DevbinTestLock.Dispose() }
+                } else {
+                    & /bin/chmod 555 $target
+                    $global:DevbinTestLock = $target
+                    $global:DevbinTestRelease = { & /bin/chmod 755 $global:DevbinTestLock }
+                }
+                $global:DevbinTestSleeps = 0
+                $global:DevbinTestReleaseAt = $releaseAt
+                try {
+                    $removed = & (Get-Module Devbin) { param($Path) Remove-ComponentPath -Path $Path -Name "a.ttf" } $(if ($kind -eq "ファイル") { $file } else { $target })
+                    $removed | Should Be ($releaseAt -eq 1)
+                    Test-Path -LiteralPath $file | Should Be ($releaseAt -ne 1)
+                    $global:DevbinTestSleeps | Should Be $(if ($releaseAt -eq 1) { 1 } else { 4 })
+                } finally {
+                    & $global:DevbinTestRelease
+                    Remove-TestDirectory -Path $directory
+                    Remove-Variable -Name DevbinTestLock, DevbinTestRelease, DevbinTestSleeps, DevbinTestReleaseAt -Scope Global -ErrorAction SilentlyContinue
+                }
+            }
+        }
+    }
+
+    foreach ($useLongPath in @($false, $true)) {
+        It "短い間だけ使用中のファイルへの上書きも、少し待って繰り返す (長いパスへの対応: $useLongPath)" {
+            $directory = New-TestDirectory
+            $target = Join-Path $directory "fonts"
+            $source = Join-Path $directory "new.ttf"
+            $file = Join-Path $target "a.ttf"
+            New-Item -ItemType Directory -Path $target | Out-Null
+            Set-Content -LiteralPath $source -Value "new"
+            if ($isWindowsHost) {
+                Set-Content -LiteralPath $file -Value "old"
+                $global:DevbinTestLock = [System.IO.File]::Open($file, "Open", "Read", "Read")
+                $global:DevbinTestRelease = { $global:DevbinTestLock.Dispose() }
+            } else {
+                & /bin/chmod 555 $target
+                $global:DevbinTestLock = $target
+                $global:DevbinTestRelease = { & /bin/chmod 755 $global:DevbinTestLock }
+            }
+            $global:DevbinTestSleeps = 0
+            $global:DevbinTestReleaseAt = 1
+            try {
+                & (Get-Module Devbin) { param($Source, $Destination, $UseLongPath) Copy-ComponentFile -SourcePath $Source -DestinationPath $Destination -UseLongPath:$UseLongPath } $source $file $useLongPath
+                Get-Content -LiteralPath $file | Should Be "new"
+                $global:DevbinTestSleeps | Should Be 1
+            } finally {
+                & $global:DevbinTestRelease
+                Remove-TestDirectory -Path $directory
+                Remove-Variable -Name DevbinTestLock, DevbinTestRelease, DevbinTestSleeps, DevbinTestReleaseAt -Scope Global -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
+Describe "Remove-DirectoryTree" {
+
+    # ディレクトリへのリンクの種類。Windows のシンボリック リンクは、作成に権限が要るため、作成できる場合だけ確かめます。
+    $linkTypes = @("SymbolicLink")
+    if ($env:OS -eq "Windows_NT") {
+        $linkTypes = @("Junction")
+        $probeRoot = New-TestDirectory
+        try {
+            New-Item -ItemType SymbolicLink -Path (Join-Path $probeRoot "link") -Value $probeRoot -ErrorAction Stop | Out-Null
+            $linkTypes += "SymbolicLink"
+        } catch {
+            Write-Verbose "シンボリック リンクを作成できないため、ジャンクションだけを確かめます: $($_.Exception.Message)"
+        } finally {
+            if (Test-Path -LiteralPath (Join-Path $probeRoot "link")) { [System.IO.Directory]::Delete((Join-Path $probeRoot "link")) }
+            Remove-TestDirectory -Path $probeRoot
+        }
+    }
+
+    # 利用者のファイル (user) と、削除するディレクトリ (tree) を用意します。
+    function New-RemovalTestRoot {
+        $root = New-TestDirectory
+        New-Item -ItemType Directory -Path (Join-Path $root "user\sub"), (Join-Path $root "tree\a\b") -Force | Out-Null
+        foreach ($name in "user\user.txt", "user\sub\user.txt", "tree\a\file.txt", "tree\a\b\file.txt") {
+            Set-Content -LiteralPath (Join-Path $root $name) -Value "x"
+        }
+        return $root
+    }
+
+    function Test-UserFilesRemain {
+        param([string]$Root)
+        return (Test-Path -LiteralPath (Join-Path $Root "user\user.txt")) -and (Test-Path -LiteralPath (Join-Path $Root "user\sub\user.txt"))
+    }
+
+    # 260 文字を超えるパスのファイルを作ります。
+    function New-LongPathTestFile {
+        param([string]$Path)
+        $prefix = if ($env:OS -eq "Windows_NT") { "\\?\" } else { "" }
+        $directory = Join-Path (Join-Path $Path ("d" * 100)) (Join-Path ("e" * 100) ("f" * 100))
+        [System.IO.Directory]::CreateDirectory("$prefix$directory") | Out-Null
+        [System.IO.File]::WriteAllText("$prefix$directory$([System.IO.Path]::DirectorySeparatorChar)long.txt", "x")
+    }
+
+    foreach ($linkType in $linkTypes) {
+        It "配下のリンク ($linkType) だけを取り除き、先のファイルを残す" {
+            $root = New-RemovalTestRoot
+            try {
+                $tree = Join-Path $root "tree"
+                New-Item -ItemType $linkType -Path (Join-Path $tree "link"), (Join-Path $tree "a\b\link") -Value (Join-Path $root "user") | Out-Null
+
+                (Remove-DirectoryTree -Path $tree).Success | Should Be $true
+                Test-Path -LiteralPath $tree | Should Be $false
+                Test-UserFilesRemain -Root $root | Should Be $true
+            } finally {
+                Remove-TestDirectory -Path $root
+            }
+        }
+
+        It "長いパスのファイルとリンク ($linkType) が混ざっていても、すべて削除し、リンクの先のファイルを残す" {
+            $root = New-RemovalTestRoot
+            try {
+                $tree = Join-Path $root "tree"
+                New-LongPathTestFile -Path (Join-Path $tree "a")
+                New-Item -ItemType $linkType -Path (Join-Path $tree "z-link") -Value (Join-Path $root "user") | Out-Null
+
+                (Remove-DirectoryTree -Path $tree).Success | Should Be $true
+                Test-Path -LiteralPath $tree | Should Be $false
+                Test-UserFilesRemain -Root $root | Should Be $true
+            } finally {
+                Remove-DirectoryTree -Path $tree | Out-Null
+                Remove-TestDirectory -Path $root
+            }
+        }
+
+        It "パスの途中のリンク ($linkType) は最も上のものだけを示し、リンクの先の中は調べない" {
+            $root = New-RemovalTestRoot
+            try {
+                $tree = Join-Path $root "tree"
+                New-Item -ItemType $linkType -Path (Join-Path $root "user\inner"), (Join-Path $tree "a\link") -Value (Join-Path $root "user\sub") | Out-Null
+                New-Item -ItemType $linkType -Path (Join-Path $tree "link") -Value (Join-Path $root "user") | Out-Null
+                $global:DevbinTestTree = $tree
+                $results = InModuleScope Devbin {
+                    $tree = $global:DevbinTestTree
+                    $paths = @("link\inner\user.txt", "link\user.txt", "a\file.txt", "a\link", "none\file.txt") | ForEach-Object { Join-Path $tree $_ }
+                    foreach ($found in @(
+                            @(Get-PathLinks -RootPath $tree -Paths $paths), @(Get-PathLinks -RootPath $tree -Paths $paths -IncludeSelf),
+                            @(Get-PathLinks -RootPath (Join-Path $tree "link") -Paths $paths), @(Get-DirectoryLinks -Path $tree), @(Get-DirectoryLinks -Path (Join-Path $tree "link")))) {
+                        ($found | ForEach-Object { $_.Substring($tree.Length + 1) -replace '/', '\' } | Sort-Object) -join ","
+                    }
+                }
+                ($results -join "|") | Should Be "link|a\link,link|link\inner|a\link,link|link\inner"
+            } finally {
+                Remove-Variable -Name DevbinTestTree -Scope Global -ErrorAction SilentlyContinue
+                foreach ($link in @("tree\link", "tree\a\link", "user\inner")) { Remove-DirectoryTree -Path (Join-Path $root $link) | Out-Null }
+                Remove-TestDirectory -Path $root
+            }
+        }
+
+        It "指定したディレクトリ自体がリンク ($linkType) なら、リンクだけを取り除く" {
+            $root = New-RemovalTestRoot
+            try {
+                foreach ($suffix in "", [string][System.IO.Path]::DirectorySeparatorChar) {
+                    $link = Join-Path $root "link"
+                    New-Item -ItemType $linkType -Path $link -Value (Join-Path $root "user") | Out-Null
+                    (Remove-DirectoryTree -Path "$link$suffix").Success | Should Be $true
+                    Test-Path -LiteralPath $link | Should Be $false
+                    Test-UserFilesRemain -Root $root | Should Be $true
+                }
+            } finally {
+                Remove-TestDirectory -Path $root
+            }
+        }
+
+        It "削除できないファイルがあれば失敗を返し、リンク ($linkType) の先のファイルを残す" {
+            $root = New-RemovalTestRoot
+            $tree = Join-Path $root "tree"
+            $lockedDirectory = Join-Path $tree "a\b"
+            $stream = $null
+            # robocopy による削除へ進めば、呼び出しを記録します。
+            $global:devbinTestRobocopyCalled = $false
+            function global:robocopy.exe { $global:devbinTestRobocopyCalled = $true; $global:LASTEXITCODE = 0 }
+            try {
+                New-Item -ItemType $linkType -Path (Join-Path $tree "z-link"), (Join-Path $tree "a\0-link") -Value (Join-Path $root "user") | Out-Null
+                if ($env:OS -eq "Windows_NT") {
+                    $stream = [System.IO.File]::Open((Join-Path $lockedDirectory "file.txt"), "Open", "Read", "Read")
+                } else {
+                    & chmod 555 $lockedDirectory
+                }
+
+                $result = Remove-DirectoryTree -Path $tree
+                $result.Success | Should Be $false
+                [string]::IsNullOrWhiteSpace($result.ErrorMessage) | Should Be $false
+                $result.InUseOrAccessDenied | Should Be $true
+                Test-Path -LiteralPath (Join-Path $lockedDirectory "file.txt") | Should Be $true
+                Test-UserFilesRemain -Root $root | Should Be $true
+                $global:devbinTestRobocopyCalled | Should Be $false
+            } finally {
+                Remove-Item Function:\robocopy.exe, Variable:\devbinTestRobocopyCalled -ErrorAction SilentlyContinue
+                if ($stream) { $stream.Dispose() } else { & chmod 755 $lockedDirectory }
+                Remove-TestDirectory -Path $root
+            }
+        }
+    }
+
+    It "列挙できないディレクトリがあれば、何も削除せずに失敗を返す" {
+        $root = New-RemovalTestRoot
+        $tree = Join-Path $root "tree"
+        $deniedDirectory = Join-Path $tree "a\b"
+        # 列挙できないディレクトリより深い場所のファイルは、先に削除される位置にあります。
+        $deepFile = Join-Path $tree "a\c\d\file.txt"
+        New-Item -ItemType File -Path $deepFile -Force | Out-Null
+        try {
+            # *S-1-1-0 は Everyone です。
+            if ($env:OS -eq "Windows_NT") { & icacls.exe $deniedDirectory /deny "*S-1-1-0:(RD)" | Out-Null } else { & chmod 000 $deniedDirectory }
+
+            (Remove-DirectoryTree -Path $tree).Success | Should Be $false
+            Test-Path -LiteralPath (Join-Path $tree "a\file.txt") | Should Be $true
+            Test-Path -LiteralPath $deepFile | Should Be $true
+        } finally {
+            if ($env:OS -eq "Windows_NT") { & icacls.exe $deniedDirectory /remove:d "*S-1-1-0" | Out-Null } else { & chmod 755 $deniedDirectory }
+            Remove-TestDirectory -Path $root
+        }
+    }
+
+    It "-OnlyIfEmpty では、ファイルかリンクが 1 つでも残っていれば何も削除せず、空のフォルダーだけなら削除する" {
+        $root = New-RemovalTestRoot
+        try {
+            $tree = Join-Path $root "empty"
+            New-Item -ItemType Directory -Path (Join-Path $tree "a\b"), (Join-Path $tree "c") -Force | Out-Null
+            $link = Join-Path $tree "a\link"
+            New-TestDirectoryLink -Path $link -Target (Join-Path $root "user")
+            (Remove-DirectoryTree -Path $tree -OnlyIfEmpty).Success | Should Be $false
+            Test-Path -LiteralPath (Join-Path $tree "c") | Should Be $true
+            Test-UserFilesRemain -Root $root | Should Be $true
+
+            (Remove-DirectoryTree -Path $link).Success | Should Be $true
+            Set-Content -LiteralPath (Join-Path $tree "a\b\file.txt") -Value "x"
+            (Remove-DirectoryTree -Path $tree -OnlyIfEmpty).Success | Should Be $false
+            Test-Path -LiteralPath (Join-Path $tree "c") | Should Be $true
+
+            Remove-Item -LiteralPath (Join-Path $tree "a\b\file.txt")
+            (Remove-DirectoryTree -Path $tree -OnlyIfEmpty).Success | Should Be $true
+            Test-Path -LiteralPath $tree | Should Be $false
+        } finally {
+            Remove-TestDirectory -Path $root
+        }
+    }
+
+    It "読み取り専用のファイルとディレクトリも削除する" {
+        $root = New-RemovalTestRoot
+        try {
+            $tree = Join-Path $root "tree"
+            (Get-Item -LiteralPath (Join-Path $tree "a\file.txt")).IsReadOnly = $true
+            if ($env:OS -eq "Windows_NT") { (Get-Item -LiteralPath (Join-Path $tree "a\b")).Attributes = "ReadOnly" }
+
+            (Remove-DirectoryTree -Path $tree).Success | Should Be $true
+            Test-Path -LiteralPath $tree | Should Be $false
+        } finally {
+            Remove-TestDirectory -Path $root
+        }
+    }
+
+    It "リンクの先のファイルを削除する robocopy /MIR と /PURGE を、どのスクリプトも使わない" {
+        $hits = @(Get-ChildItem (Get-DevbinSubscriptsDir) -Recurse -File |
+            Where-Object { @(".ps1", ".psm1", ".cmd", ".template") -contains $_.Extension } |
+            Where-Object { Select-String -LiteralPath $_.FullName -Pattern '^(?!\s*#).*\s[''"]?/(MIR|PURGE)\b' -Quiet } |
+            ForEach-Object { $_.Name })
+        ($hits -join ", ") | Should Be ""
     }
 }
 

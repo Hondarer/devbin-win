@@ -102,16 +102,14 @@ function Sync-ComponentManagerPath {
         [hashtable]$Manifest
     )
 
+    # 途中で止まった部品のフォルダーは、入れ直すまで PATH に加えません。
     $installedShortNames = if ($Manifest -and $Manifest.components) {
-        @($Manifest.components.Keys)
+        @($Manifest.components.Keys | Where-Object { -not (Test-ComponentInProgress -Manifest $Manifest -ShortName $_) })
     } else {
         @()
     }
 
-    $includeBaseDir = $false
-    if ($Manifest -and $Manifest.components -and $Manifest.components.Count -gt 0) {
-        $includeBaseDir = $true
-    }
+    $includeBaseDir = ($installedShortNames.Count -gt 0)
 
     Sync-ManagedUserPath `
         -InstallDir $InstallDir `

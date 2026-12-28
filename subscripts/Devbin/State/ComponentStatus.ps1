@@ -68,6 +68,32 @@ function Compare-PackageVersion {
         $leftIsNumeric = $leftToken -match '^\d+$'
         $rightIsNumeric = $rightToken -match '^\d+$'
 
+        # r777 と r1000 のように英字の後に数字が続く区切りは、英字が同じなら数字の大小で比較します。
+        # 桁数の上限は、int64 で扱える範囲です。
+        $leftMatch = [regex]::Match($leftToken, '^([A-Za-z]+)(\d{1,18})$')
+        $rightMatch = [regex]::Match($rightToken, '^([A-Za-z]+)(\d{1,18})$')
+        if ($leftMatch.Success -and $rightMatch.Success -and $leftMatch.Groups[1].Value -eq $rightMatch.Groups[1].Value) {
+            $leftToken = $leftMatch.Groups[2].Value
+            $rightToken = $rightMatch.Groups[2].Value
+            $leftIsNumeric = $true
+            $rightIsNumeric = $true
+        }
+
+        # 25a と 27 のように数字の後に英字が続く区切りは、数字の大小で比較し、数字が同じなら英字で比較します。
+        # 英字の付いた版は、同じ数字の版の後に出された修正版のため、英字のない版より新しいとします (0.3.27 < 0.3.27a < 0.3.27b)。
+        $leftMatch = [regex]::Match($leftToken, '^(\d{1,18})([A-Za-z]*)$')
+        $rightMatch = [regex]::Match($rightToken, '^(\d{1,18})([A-Za-z]*)$')
+        if ($leftMatch.Success -and $rightMatch.Success -and -not ($leftIsNumeric -and $rightIsNumeric)) {
+            $leftNumber = [int64]$leftMatch.Groups[1].Value
+            $rightNumber = [int64]$rightMatch.Groups[1].Value
+            if ($leftNumber -gt $rightNumber) { return 1 }
+            if ($leftNumber -lt $rightNumber) { return -1 }
+            $leftToken = $leftMatch.Groups[2].Value
+            $rightToken = $rightMatch.Groups[2].Value
+            $leftIsNumeric = $false
+            $rightIsNumeric = $false
+        }
+
         if ($leftIsNumeric -and $rightIsNumeric) {
             $leftNumber = [int64]$leftToken
             $rightNumber = [int64]$rightToken
@@ -366,16 +392,74 @@ function Get-ComponentInstalledVersion {
     return ""
 }
 
+# 導入済みのファイルが、廃止した部品の削除によってなくなるかを判定します。
+# 廃止した部品のディレクトリの配下にあるか、廃止した部品だけが記録しているファイルが該当します。
+function Test-ComponentFileRetired {
+    param(
+        [string]$Path,
+        [hashtable]$RetiredPaths,
+        [hashtable]$OwnPaths = @{}
+    )
+
+    if (Test-ComponentPathCovered -Path $Path -PathSet $RetiredPaths -InsideOnly) {
+        return $true
+    }
+    return ((Test-ComponentPathCovered -Path $Path -PathSet $RetiredPaths) -and
+        -not (Test-ComponentPathCovered -Path $Path -PathSet $OwnPaths))
+}
+
+# 導入の後に、定義の配置が変わったかを判定します (検出用のファイルがない場合に呼び出します)。
+# 記録したファイルが残っていて、検出用のファイルが記録に含まれない場合が該当します。
+# 利用者が検出用のファイルを消した場合は、そのファイルが記録に含まれるため該当しません。
+function Test-ComponentLayoutChanged {
+    param(
+        [hashtable]$Manifest,
+        [string]$InstallDir,
+        [hashtable]$PackageConfig
+    )
+
+    # 公式の導入先へ導入する部品は、ファイルの一覧を記録しません。
+    if (Test-ComponentOfficialRooted -PackageConfig $PackageConfig) {
+        return $false
+    }
+
+    $files = @($Manifest.components[$PackageConfig.ShortName].files | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $recordedPaths = ConvertTo-ComponentPathSet -Paths $files
+    foreach ($file in @($PackageConfig.DetectFiles)) {
+        if (Test-ComponentPathCovered -Path $file -PathSet $recordedPaths) {
+            return $false
+        }
+    }
+
+    foreach ($file in $files) {
+        if (Test-Path -LiteralPath (Join-Path $InstallDir $file)) {
+            return $true
+        }
+    }
+    return $false
+}
+
 # コンポーネントの総合状態を判定 (戻り値: Installed / Updateable / NotInstalled / Broken / Legacy)
+# RetiredPaths には Get-RetiredComponentPaths の戻り値を渡します。廃止した部品のファイルは、ないものとして判定します。
 function Get-ComponentStatus {
     param(
         [hashtable]$Manifest,
         [string]$InstallDir,
         [hashtable]$PackageConfig,
-        [string]$PackagesDir = ""
+        [string]$PackagesDir = "",
+        [hashtable]$RetiredPaths = @{}
     )
 
     $shortName = $PackageConfig.ShortName
+    # 途中で止まった部品は、どのファイルまで処理したかが分からないため、ファイルの有無では判定しません。
+    if (Test-ComponentInProgress -Manifest $Manifest -ShortName $shortName) {
+        return "Broken"
+    }
+
+    $ownPaths = @{}
+    if ($RetiredPaths.Count -gt 0 -and $Manifest.components.ContainsKey($shortName)) {
+        $ownPaths = ConvertTo-ComponentPathSet -Paths @($Manifest.components[$shortName].files)
+    }
 
     # NpmInstall は、devbin が最後に操作した結果 (マニフェスト) ではなく、npm のグローバル ツリーの実物で判定します。
     # 利用者が npm -g で追加、削除、更新した結果を、マニフェストを変更せずに表示へ反映するためです。
@@ -383,6 +467,9 @@ function Get-ComponentStatus {
         -not [string]::IsNullOrWhiteSpace($InstallDir)) {
         $installedVersion = Get-NpmGlobalPackageVersion -BinDir $InstallDir -PackageName ([string]$PackageConfig.NpmPackage)
         if ([string]::IsNullOrWhiteSpace($installedVersion)) {
+            return "NotInstalled"
+        }
+        if (Test-ComponentFileRetired -Path "node_modules\$($PackageConfig.NpmPackage)" -RetiredPaths $RetiredPaths -OwnPaths $ownPaths) {
             return "NotInstalled"
         }
         $packageVersion = Resolve-PackageVersion -PackageConfig $PackageConfig -PackagesDir $PackagesDir
@@ -397,10 +484,14 @@ function Get-ComponentStatus {
 
     # DetectFiles が未指定の場合はマニフェストの登録情報のみで判定
     $detectFiles = if ($PackageConfig.ContainsKey("DetectFiles")) { @($PackageConfig.DetectFiles) } else { @() }
+    $hasDetectFiles = $detectFiles.Count -gt 0
     $rootDir = Get-ComponentRootDirectory -InstallDir $InstallDir -PackageConfig $PackageConfig
+    if ($RetiredPaths.Count -gt 0 -and -not (Test-ComponentOfficialRooted -PackageConfig $PackageConfig)) {
+        $detectFiles = @($detectFiles | Where-Object { -not (Test-ComponentFileRetired -Path $_ -RetiredPaths $RetiredPaths -OwnPaths $ownPaths) })
+    }
 
     if ($inManifest) {
-        if ($detectFiles.Count -eq 0) {
+        if (-not $hasDetectFiles) {
             if (Test-ComponentUpdateable -Manifest $Manifest -PackageConfig $PackageConfig -PackagesDir $PackagesDir) {
                 return "Updateable"
             }
@@ -413,6 +504,9 @@ function Get-ComponentStatus {
             }
             return "Installed"
         } else {
+            if (Test-ComponentLayoutChanged -Manifest $Manifest -InstallDir $InstallDir -PackageConfig $PackageConfig) {
+                return "Updateable"
+            }
             return "Broken"
         }
     } else {

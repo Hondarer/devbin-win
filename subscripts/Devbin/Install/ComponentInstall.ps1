@@ -12,7 +12,9 @@ function Install-Component {
         [switch]$SkipDeps,
         # 再インストールの一部として呼ばれた場合は見出しを出さず、完了メッセージを再インストール向けにします。
         [switch]$Reinstall,
-        [hashtable]$InProgress = @{}
+        [hashtable]$InProgress = @{},
+        # 呼び出し元へ、失敗の種類と理由を返します (記録の保存の失敗は RecordFailed、画面に示す理由は FailureMessage)。
+        [hashtable]$Outcome = @{}
     )
 
     $pkg = Get-PackageByShortName -ShortName $ShortName -Packages $Packages
@@ -21,10 +23,16 @@ function Install-Component {
         return $false
     }
 
-    # インストール済みの場合は処理をスキップします。
-    if (Test-ComponentInstalled -Manifest $Manifest -ShortName $ShortName -Packages $Packages -InstallDir $InstallDir) {
-        Write-Host "  '$ShortName' は既にインストール済みです" -ForegroundColor Cyan
-        return $true
+    if (-not $Reinstall) {
+        # 途中で止まった部品は、残っているファイルを消してから入れ直します。
+        if (Test-ComponentInProgress -Manifest $Manifest -ShortName $ShortName) {
+            return (Update-Component -ShortName $ShortName -Packages $Packages -InstallDir $InstallDir -ScriptDir $ScriptDir -Manifest $Manifest -Outcome $Outcome)
+        }
+        # インストール済みの場合は処理をスキップします。
+        if (Test-ComponentInstalled -Manifest $Manifest -ShortName $ShortName -Packages $Packages -InstallDir $InstallDir) {
+            Write-Host "  '$ShortName' は既にインストール済みです" -ForegroundColor Cyan
+            return $true
+        }
     }
 
     # 依存コンポーネントを先行してインストールします。
@@ -37,7 +45,8 @@ function Install-Component {
                 Write-Host "Error: 循環依存を検出しました: $ShortName -> $dep" -ForegroundColor Red
                 return $false
             }
-            if (-not (Test-ComponentInstalled -Manifest $Manifest -ShortName $dep -Packages $Packages -InstallDir $InstallDir)) {
+            if ((Test-ComponentInProgress -Manifest $Manifest -ShortName $dep) -or
+                -not (Test-ComponentInstalled -Manifest $Manifest -ShortName $dep -Packages $Packages -InstallDir $InstallDir)) {
                 Write-Host ""
                 Write-Host "  依存コンポーネントをインストール: $dep" -ForegroundColor Cyan
                 $depResult = Install-Component `
@@ -101,6 +110,20 @@ function Install-Component {
     }
     $archiveFile = $source.ArchiveFile
 
+    # npm install -g は npm がグローバル ツリーを管理するため、置いたファイルではなく、要求したパッケージのディレクトリを記録します。
+    $isNpmInstall = ($pkg.ExtractStrategy -eq "NpmInstall")
+
+    # ここから後は、環境変数とファイルを変えます。途中で止まった場合に見分けられるよう、先に「作業中」の印を保存します。
+    $startParams = @{ ShortName = $ShortName; InstallDir = $InstallDir; Manifest = $Manifest }
+    if ($isNpmInstall) {
+        $startParams.Files = @(Get-NpmRequestedPackageNames -PackageConfig $pkg | ForEach-Object { Join-Path "node_modules" ($_ -replace '/', '\') })
+        $startParams.ArchiveFile = $script:NpmManagedArchiveName
+    }
+    if (-not (Start-ComponentChange @startParams)) {
+        $Outcome.RecordFailed = $true
+        return $false
+    }
+
     # ユーザー設定・キャッシュの保存先 (data 配下) を用意し、未設定の環境変数だけを設定します。
     # 導入処理 (公式インストーラーなど) が最初の設定を書き込む時点で保存先が決まっているよう、配置より前に設定します。
     $storageEnvNames = @()
@@ -114,23 +137,52 @@ function Install-Component {
         Write-Host "    Warning: ユーザー データの保存先を設定できません: $($_.Exception.Message)" -ForegroundColor Yellow
     }
 
-    # npm install -g は npm がグローバル ツリーを管理するため、ファイルの差分は取りません。
-    $isNpmInstall = ($pkg.ExtractStrategy -eq "NpmInstall")
+    $targetDir = if ($pkg.ContainsKey("TargetDirectory")) { [string]$pkg.TargetDirectory } else { "" }
+    $targetPath = if ($targetDir) { Join-Path $InstallDir $targetDir } else { "" }
+    # 登録済みのフォントが導入先に残っていると、OS が開いているため上書きできません。導入後の設定のスクリプトが登録し直します。
+    if ($targetPath -and (Test-Path -LiteralPath $targetPath -PathType Container)) { Remove-FontRegistrationsPointingToPath -Path $targetPath }
 
-    # インストール前のディレクトリスナップショットを取得します。
-    $snapshotBefore = if ($isNpmInstall) { $null } else { Get-DirectorySnapshot -InstallDir $InstallDir }
-
-    # 抽出戦略を実行します。
-    $result = Invoke-ExtractStrategy `
-        -PackageConfig $pkg `
-        -ArchiveFile $(if ($archiveFile) { $archiveFile } else { "" }) `
-        -BinDir $InstallDir `
-        -ScriptDir $ScriptDir `
-        -PackagesDir $packagesDir `
-        -Packages $Packages
+    # 抽出戦略を実行します。途中で止まっても、置いたファイルを次の適用で消せるよう、置く場所を先に記録します。
+    try {
+        $canPlace = $true
+        if (-not $isNpmInstall) {
+            $placement = Get-ComponentPlacementDirectory -PackageConfig $pkg -Packages $Packages
+            $canPlace = Start-ComponentPlacement -ShortName $ShortName -InstallDir $InstallDir -Manifest $Manifest -Outcome $Outcome @placement
+            if (-not $canPlace) { $Outcome.RecordFailed = $true }
+        }
+        $result = if ($canPlace) {
+            Invoke-ExtractStrategy `
+                -PackageConfig $pkg `
+                -ArchiveFile $(if ($archiveFile) { $archiveFile } else { "" }) `
+                -BinDir $InstallDir `
+                -ScriptDir $ScriptDir `
+                -PackagesDir $packagesDir `
+                -Packages $Packages `
+                -Outcome $Outcome
+        } else {
+            $false
+        }
+        # 置いたファイルの一覧。npm の部品は、要求したパッケージのディレクトリだけを記録し、削除は npm uninstall -g で行います。
+        $installedFiles = @(if ($result) {
+            if ($isNpmInstall) {
+                Get-NpmComponentOwnedPaths -BinDir $InstallDir -PackageConfig $pkg
+            } else {
+                Get-ComponentPlacedFiles -ShortName $ShortName -InstallDir $InstallDir -Manifest $Manifest
+            }
+        })
+    } catch {
+        Write-Host "    Error: $($_.Exception.Message)" -ForegroundColor Red
+        $result = $false
+    } finally {
+        Stop-ComponentPlacement
+    }
 
     if (-not $result) {
         Write-Host "  Error: Extraction failed for '$ShortName'" -ForegroundColor Red
+        # npm の部品のファイルは、npm が管理します。
+        if (-not $isNpmInstall) {
+            Remove-IncompleteComponentFiles -ShortName $ShortName -InstallDir $InstallDir -Manifest $Manifest
+        }
         # 導入されていない状態で保存先の環境変数だけが残らないよう、今回設定したものを解除します。
         if ($storageEnvNames.Count -gt 0) {
             try {
@@ -146,17 +198,14 @@ function Install-Component {
         return $false
     }
 
-    if ($isNpmInstall) {
-        # 要求したパッケージのディレクトリだけを所有パスとして記録します。削除は npm uninstall -g で行います。
-        $installedFiles = @(Get-NpmComponentOwnedPaths -BinDir $InstallDir -PackageConfig $pkg)
-    } else {
-        # インストール前後のスナップショット差分から配置されたファイル一覧を算出します。
-        $installedFiles = Get-FileSnapshotDiff -InstallDir $InstallDir -Before $snapshotBefore
-
-        # TargetDirectory 指定時はディレクトリ名を代表エントリとして記録します。
-        $targetDir = if ($pkg.ContainsKey("TargetDirectory")) { $pkg.TargetDirectory } else { $null }
-        if ($targetDir -and (Test-Path (Join-Path $InstallDir $targetDir))) {
-            $installedFiles = @($targetDir)
+    if ($targetDir -and -not $isNpmInstall) {
+        # 利用者のファイルなどがあるディレクトリへ重ねて導入した場合は、ディレクトリではなく、置いたファイルを記録しています。
+        # 導入の前からあって上書きした検出用のファイルは一覧に現れないため、加えます。
+        $installedSet = ConvertTo-ComponentPathSet -Paths $installedFiles
+        $otherFiles = Get-OtherComponentFiles -Manifest $Manifest -ShortName $ShortName
+        $installedFiles += @(if ($pkg.ContainsKey("DetectFiles")) { $pkg.DetectFiles }) | Where-Object {
+            $_ -and -not (Test-ComponentPathCovered -Path $_ -PathSet $installedSet) -and -not $otherFiles.ContainsKey($_) -and
+            (Test-Path -LiteralPath (Join-Path $InstallDir $_) -PathType Leaf)
         }
     }
 
@@ -170,9 +219,19 @@ function Install-Component {
         Write-Host ""
         Write-Host "  環境変数を設定中..."
         try {
-            $appliedEnvVars = Set-ComponentEnvVars -InstallDir $InstallDir -PackageConfig $pkg
+            $appliedEnvVars = Resolve-ComponentEnvVars -InstallDir $InstallDir -PackageConfig $pkg
+            # 途中で止まっても、アンインストールで解除できるよう、設定する値を先に記録します。
+            $Manifest.components[$ShortName].envVars = $appliedEnvVars
+            if (-not (Write-Manifest -InstallDir $InstallDir -Manifest $Manifest)) {
+                $Outcome.RecordFailed = $true
+                throw "Failed to save the installation record"
+            }
+            Set-ComponentEnvVars -Values $appliedEnvVars
         } catch {
             Write-Host "    Error: Failed to configure runtime environment: $($_.Exception.Message)" -ForegroundColor Red
+            if (-not $isNpmInstall) {
+                Remove-IncompleteComponentFiles -ShortName $ShortName -InstallDir $InstallDir -Manifest $Manifest
+            }
             return $false
         }
     }
@@ -180,7 +239,7 @@ function Install-Component {
     # インストール情報をマニフェストに記録します。
     if ($isNpmInstall) {
         $version = Get-NpmGlobalPackageVersion -BinDir $InstallDir -PackageName ([string]$pkg.NpmPackage)
-        $archiveFileName = "(npm install -g)"
+        $archiveFileName = $script:NpmManagedArchiveName
     } else {
         $version = if (Get-Command Resolve-PackageVersion -ErrorAction SilentlyContinue) {
             Resolve-PackageVersion -PackageConfig $pkg -PackagesDir $packagesDir -ArchiveFile $(if ($archiveFile) { $archiveFile } else { "" })
@@ -218,14 +277,61 @@ function Install-Component {
     return $true
 }
 
-# コンポーネントの再インストール (更新) を実行します。
+# Start-ComponentPlacement に渡す、部品のファイルを置くディレクトリ (導入先からの相対パス) とその扱いを返します。
+# OwnsDirectory は、部品の TargetDirectory かどうかです。pip の部品を置く Python のディレクトリなどは含めません。
+# ListExisting は、そのディレクトリに置くファイルが前もって分からない処理かどうかです。アーカイブから写すファイルは、写す前に記録します。
+function Get-ComponentPlacementDirectory {
+    param(
+        [hashtable]$PackageConfig,
+        [array]$Packages
+    )
+
+    $strategy = [string]$PackageConfig.ExtractStrategy
+    $directory = switch ($strategy) {
+        "PipInstall"   {
+            $pythonConfig = Get-PackageByShortName -ShortName "python" -Packages $Packages
+            if ($pythonConfig) { Get-PackageTargetDirectory -PackageConfig $pythonConfig } else { "python" }
+        }
+        "VSBuildTools" { [string]$PackageConfig.ExtractedName }
+        default        { [string]$PackageConfig.TargetDirectory }
+    }
+    return @{
+        # 名前が展開するまで決まらないディレクトリ (jdk-{0}) は、中のファイルを 1 つずつ記録します。
+        Directory    = $(if ($directory -like "*{0}*") { "" } else { $directory })
+        OwnsDirectory = ($strategy -ne "PipInstall" -and $strategy -ne "VSBuildTools")
+        ListExisting = [bool](@("PipInstall", "VSBuildTools", "SelfExtractingArchive", "InnoSetup") -contains $strategy -or $PackageConfig.PostSetupScript)
+    }
+}
+
+# 部品のファイルを置く場所 (絶対パス) のうち、定義から分かるものを返します。bin の外へ導入する部品は、何も返しません。
+# 配布物の中身から決まるものは含みません (Get-ArchivePlacementPaths)。
+function Get-ComponentPlacementPaths {
+    param(
+        [hashtable]$PackageConfig,
+        [array]$Packages,
+        [string]$InstallDir
+    )
+
+    if (Test-ComponentOfficialRooted -PackageConfig $PackageConfig) { return }
+    $names = @($PackageConfig.DetectFiles) + @($PackageConfig.PathDirs) + (Get-ComponentPlacementDirectory -PackageConfig $PackageConfig -Packages $Packages).Directory
+    if ($PackageConfig.PostExtract) { $names += @($PackageConfig.PostExtract.CopyFiles | ForEach-Object { $_.Destination }) }
+    if ([string]$PackageConfig.ExtractStrategy -eq "NpmInstall") {
+        $names += @(Get-NpmRequestedPackageNames -PackageConfig $PackageConfig | ForEach-Object { Join-Path "node_modules" ($_ -replace '/', '\') })
+    }
+    $names | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { Join-Path $InstallDir $_ }
+}
+
+# コンポーネントの再インストール (更新) を実行します。途中で止まった部品の続きにも使います。
+# 失敗した場合は、記録に「作業中」の印を残して $false を返します。npm の部品の配布物を取得できない場合は、何も変えません。
 function Update-Component {
     param(
         [string]$ShortName,
         [array]$Packages,
         [string]$InstallDir,
         [string]$ScriptDir,
-        [hashtable]$Manifest
+        [hashtable]$Manifest,
+        # 呼び出し元へ失敗の種類と理由を返します (削除の失敗は RemovalFailed、記録の保存の失敗は RecordFailed、導入の失敗の理由は FailureMessage)。
+        [hashtable]$Outcome = @{}
     )
 
     $pkg = Get-PackageByShortName -ShortName $ShortName -Packages $Packages
@@ -238,37 +344,38 @@ function Update-Component {
     Write-Host "=== $($pkg.Name) を再インストール中 ==="
     Write-Host ""
 
-    # 削除対象はマニフェスト解除前に確保します。解除後は PATH から外します。
-    $componentData = $null
-    if ($Manifest.components.ContainsKey($ShortName)) {
-        $componentData = $Manifest.components[$ShortName]
-    }
-    $previousFiles = @()
-    if ($componentData -and $componentData.ContainsKey("files")) {
-        $previousFiles = @($componentData.files) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    }
-
-    Remove-ComponentFromManifest -Manifest $Manifest -ShortName $ShortName
-    Write-Host "  PATH を更新中..."
-    Sync-ComponentManagerPath -InstallDir $InstallDir -Packages $Packages -Manifest $Manifest
+    $previousFiles = @(Get-ComponentRecordedFiles -ShortName $ShortName -PackageConfig $pkg -InstallDir $InstallDir -Manifest $Manifest)
 
     # npm install -g は既存のパッケージを npm 自身が置き換えるため、先に削除しません。
-    # 先に削除すると、導入に失敗したときにパッケージが失われます。
+    # 先に削除すると、導入に失敗したときにパッケージが失われます。「作業中」の印も、配布物がそろってから Install-Component が付けます。
     if ($pkg.ExtractStrategy -ne "NpmInstall") {
+        if (-not (Start-ComponentChange -ShortName $ShortName -InstallDir $InstallDir -Manifest $Manifest -Files $previousFiles)) {
+            $Outcome.RecordFailed = $true
+            return $false
+        }
+
         # 上書き展開すると、Node.js 付属の npm と既存の node_modules が混ざり、直後の npm の実行が失敗します。
         $hasCleanupPatterns = $pkg.ContainsKey("CleanupPatterns")
         $hasTargetDirectory = $pkg.ContainsKey("TargetDirectory")
         if ($hasCleanupPatterns -or $hasTargetDirectory -or $previousFiles.Count -gt 0) {
-            Write-Host ""
             Write-Host "  既存のファイルを削除中..."
         }
-        Remove-ComponentInstalledFiles `
+        $removed = Remove-ComponentInstalledFiles `
             -ShortName $ShortName `
             -PackageConfig $pkg `
             -InstallDir $InstallDir `
             -Manifest $Manifest `
             -Files $previousFiles
+        if (-not $removed) {
+            $Outcome.RemovalFailed = $true
+            return $false
+        }
+        $Manifest.components[$ShortName].files = @()
     }
+
+    # 導入が終わるまで、PATH から外します。
+    Write-Host "  PATH を更新中..."
+    Sync-ComponentManagerPath -InstallDir $InstallDir -Packages $Packages -Manifest $Manifest
 
     # コンポーネントを再インストールします。
     $result = Install-Component `
@@ -278,7 +385,8 @@ function Update-Component {
         -ScriptDir $ScriptDir `
         -Manifest $Manifest `
         -SkipDeps `
-        -Reinstall
+        -Reinstall `
+        -Outcome $Outcome
 
     return $result
 }

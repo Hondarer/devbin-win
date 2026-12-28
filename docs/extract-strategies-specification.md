@@ -42,6 +42,17 @@ subscripts/Devbin/Extract/
 | PipInstall | python -m pip install でパッケージをインストール | yamllint |
 | NpmInstall | 保存した npm キャッシュから bin へ npm install -g --offline | pnpm, @antfu/ni |
 
+## 導入の失敗とする条件
+
+どの戦略でも、次の場合は導入の失敗とします。使えない部品を、導入済みと記録しないためです。
+
+- 配置先のファイルが使用中の場合など、コピーまたは移動できないファイルが 1 つでもある。
+- 配置するファイルが 1 つもない。`FilePattern` に一致するファイルがない場合も含みます。
+- `PostSetupScript` が 0 以外の終了コードを返した。
+- `PostExtract` の `CopyFiles` で指定したファイルがない、またはコピーできない。
+
+失敗した後の扱いは、[Setup-Bin.ps1 設計書](./setup-bin-design.md#導入の失敗) を参照してください。
+
 ## 共通関数
 
 `ArchiveExtraction.ps1` では、複数の戦略で共有される共通関数を提供しています。
@@ -183,7 +194,7 @@ MSYS2 パッケージ (.pkg.tar.zst) を使用した例:
     ExtractStrategy = "Subdirectory"
     ExtractPath = "bin"
     FilePattern = "^iconv\.exe$"
-    DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst"
+    DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst"
 }
 ```
 
@@ -198,7 +209,7 @@ RenameFiles を使用してファイル名を変更する例:
     ExtractPath = "bin"
     FilePattern = "^mingw32-make\.exe$"
     RenameFiles = @{ "mingw32-make.exe" = "make.exe" }
-    DownloadUrl = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
+    DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
 }
 ```
 
@@ -269,6 +280,19 @@ FFmpeg も同一の戦略により、アーカイブ内の `bin` フォルダー
 Go は、アーカイブ内の `go` フォルダーの内容全体を `bin/go` に配置します。  
 CMake も、アーカイブの内容全体を `bin/cmake` に配置します。`cmake.exe` は、実行時に `share` フォルダーのモジュールを使用するためです。
 
+
+```powershell
+@{
+    Name = "CMake"
+    ShortName = "cmake"
+    ArchivePattern = "cmake-.*-windows-x86_64\.zip$"
+    ExtractStrategy = "SubdirectoryToTarget"
+    ExtractPath = ""
+    TargetDirectory = "cmake"
+    DownloadUrl = "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.zip"
+}
+```
+
 #### 適用パッケージ
 
 Graphviz, FFmpeg, Inkscape, Go, CMake
@@ -323,6 +347,8 @@ ZIP を展開後、指定されたディレクトリ名で配置します。
 | パラメーター | 説明 | 型 | 必須 |
 |-----------|------|-----|------|
 | TargetDirectory | ターゲットディレクトリ名 | string | ✅ |
+| FilePattern | 配置するファイル名の正規表現。省略時はすべてのファイル | string | ❌ |
+| Flatten | サブディレクトリのファイルも TargetDirectory の直下へ配置 | bool | ❌ |
 | UseLongPathSupport | 長いパス対応を有効化 | bool | ❌ |
 | PostSetupScript | 後処理スクリプトのファイル名 | string | ❌ |
 | PostExtract | 後処理の定義 | hashtable | ❌ |
@@ -333,7 +359,7 @@ ZIP を展開後、指定されたディレクトリ名で配置します。
 2. 一時ディレクトリに展開
 3. ソースパスを特定
 4. TargetDirectory で指定された名前のディレクトリを bin に作成
-5. すべてのファイルをそのディレクトリにコピー
+5. ファイルをそのディレクトリにコピー。FilePattern が指定されている場合は、一致するファイルだけをコピー
 6. PostSetupScript を実行 (指定されている場合)
 7. PostExtract 処理を実行 (指定されている場合)
 
@@ -717,7 +743,7 @@ Inno Setup で作成されたインストーラーからファイルを抽出し
 
 1. bin ディレクトリ内の innoextract.exe を使用してインストーラーを一時ディレクトリに展開
 2. ExtractPath で指定されたサブディレクトリを特定
-3. TargetDirectory で指定された名前のディレクトリとして bin に配置
+3. TargetDirectory で指定された名前のディレクトリへ、内容をコピー。すでにあるディレクトリの中のファイルは、消さずに重ねる
 
 #### 依存関係
 
@@ -890,6 +916,8 @@ npm のグローバル ツリーでは、最上位のパッケージがそれぞ
 | 導入されていない | 未導入 (マニフェストに記録があっても) |
 | 定義より古い版が導入されている | 更新可能 |
 | 定義と同じか新しい版が導入されている | 導入済み |
+
+Manage-Bin の操作が途中で止まり、マニフェストに「作業中」の印がある場合は、グローバル ツリーの状態によらず `Broken` と表示します。
 
 利用者の `npm -g` の結果によって、マニフェスト、環境変数、PATH、ユーザー データの保存先を変更することはありません。
 `npm -g` も環境変数を変更しないため、この表示は `npm -g` の結果と同じ状態を指します。

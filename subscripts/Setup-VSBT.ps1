@@ -181,6 +181,7 @@ function Get-FileHash256 {
     return [BitConverter]::ToString($hash).Replace("-", "").ToLower()
 }
 
+# 戻り値: ファイルの内容 (byte[])。配列のまま返します。そのまま返すと 1 バイトずつパイプラインを通り、大きなファイルで数十秒かかります。
 function Invoke-Download {
     param(
         [string]$Url,
@@ -205,7 +206,7 @@ function Invoke-Download {
         if ($hash -eq $Sha256.ToLower()) {
             Write-Host "`r$FileName ... OK (cached)" -NoNewline
             Write-Host ""
-            return $data
+            return ,$data
         }
     }
 
@@ -246,7 +247,7 @@ function Invoke-Download {
 
         Write-Host "OK ($([math]::Round($data.Length / 1MB, 2)) MB)"
 
-        return $data
+        return ,$data
     } finally {
         if ($webClient) { $webClient.Dispose() }
     }
@@ -320,7 +321,7 @@ try {
             # Clean up vsbt output directory
             if (Test-Path $OutputPath) {
                 Write-ColorMessage "`nCleaning up existing output folder..."
-                Remove-Item $OutputPath -Recurse -Force -ErrorAction SilentlyContinue
+                Remove-DirectoryTree -Path $OutputPath | Out-Null
             }
         }
 
@@ -764,7 +765,7 @@ try {
         $process.WaitForExit()
 
         if ($process.ExitCode -ne 0) {
-            Write-Warning "Failed to extract MSI: $msiName (Exit Code: $($process.ExitCode))"
+            throw "Failed to extract MSI: $msiName (Exit Code: $($process.ExitCode))"
         }
 
         # Delete extracted MSI file
@@ -804,7 +805,7 @@ try {
     foreach ($path in $cleanupPaths) {
         $fullPath = Join-Path $OutputPath $path
         if (Test-Path $fullPath) {
-            Remove-Item $fullPath -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-DirectoryTree -Path $fullPath | Out-Null
         }
     }
 
@@ -813,7 +814,7 @@ try {
     $diaDecodedPath = Join-Path $OutputPath "DIA SDK"
     if (Test-Path -LiteralPath $diaEncodedPath) {
         if (Test-Path -LiteralPath $diaDecodedPath) {
-            Remove-Item -LiteralPath $diaDecodedPath -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-DirectoryTree -Path $diaDecodedPath | Out-Null
         }
         Move-Item -LiteralPath $diaEncodedPath -Destination $diaDecodedPath -Force
     }

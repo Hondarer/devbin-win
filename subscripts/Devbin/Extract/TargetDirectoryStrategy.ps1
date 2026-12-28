@@ -41,25 +41,7 @@ function Invoke-VersionNormalizedExtract {
         $targetPath = Join-Path $BinDir $targetFolderName
 
         Write-Host "    Creating target directory: $targetFolderName"
-
-        if (!(Test-Path $targetPath)) {
-            New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
-        }
-
-        Get-ChildItem -Path $sourceFolder.FullName -Recurse | ForEach-Object {
-            $relativePath = $_.FullName.Substring($sourceFolder.FullName.Length + 1)
-
-            # ファイルのみをコピー (空ディレクトリの不要な生成を防止)
-            if (-not $_.PSIsContainer) {
-                $destinationPath = Join-Path $targetPath $relativePath
-                $destinationDir = Split-Path $destinationPath -Parent
-                if ($destinationDir -and !(Test-Path $destinationDir)) {
-                    New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null
-                }
-                Copy-Item -Path $_.FullName -Destination $destinationPath -Force
-            }
-        }
-
+        Copy-ExtractedFiles -SourceDir $sourceFolder.FullName -DestinationDir $targetPath | Out-Null
         Write-Host "    Installed to: $targetPath"
         return $targetPath
     }
@@ -67,7 +49,7 @@ function Invoke-VersionNormalizedExtract {
     throw "Failed to extract version from folder name"
 }
 
-# TargetDirectory 戦略: 一時展開された全ファイルを指定ターゲットディレクトリへ配置 (長いパス対応および事後ディレクトリ作成に対応)
+# TargetDirectory 戦略: 一時展開されたファイルを指定ターゲットディレクトリへ配置 (ファイル名での絞り込み、直下への配置、長いパス対応および事後ディレクトリ作成に対応)
 function Invoke-TargetDirectoryExtract {
     param(
         [string]$ArchiveFile,
@@ -81,44 +63,10 @@ function Invoke-TargetDirectoryExtract {
 
     $targetFolderName = $Config.TargetDirectory
     $targetPath = Join-Path $BinDir $targetFolderName
-    $useLongPath = $Config.UseLongPathSupport
 
     Write-Host "    Creating target directory: $targetFolderName"
-
-    if (!(Test-Path $targetPath)) {
-        New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
-    }
-
-    $absoluteTempDir = (Resolve-Path $TempDir).Path
-    Write-Host "    Copying files from temp directory: $absoluteTempDir"
-
-    Get-ChildItem -Path $absoluteTempDir -Recurse | ForEach-Object {
-        $relativePath = $_.FullName.Substring($absoluteTempDir.Length + 1)
-        $destinationPath = Join-Path $targetPath $relativePath
-
-        # ファイルのみをコピー (空ディレクトリの不要な生成を防止)
-        if (-not $_.PSIsContainer) {
-            $destinationDir = Split-Path $destinationPath -Parent
-            if ($destinationDir) {
-                if ($useLongPath) {
-                    New-LongPathDirectory -Path $destinationDir | Out-Null
-                } else {
-                    if (!(Test-Path $destinationDir)) {
-                        New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null
-                    }
-                }
-            }
-
-            if ($useLongPath) {
-                $copyResult = Copy-LongPathFile -SourcePath $_.FullName -DestinationPath $destinationPath
-                if (-not $copyResult) {
-                    Write-Host "    Skipped: $relativePath"
-                }
-            } else {
-                Copy-Item -Path $_.FullName -Destination $destinationPath -Force
-            }
-        }
-    }
+    Write-Host "    Copying files from temp directory: $TempDir"
+    Copy-ExtractedFiles -SourceDir $TempDir -DestinationDir $targetPath -FilePattern $Config.FilePattern -Flatten:([bool]$Config.Flatten) -UseLongPath:([bool]$Config.UseLongPathSupport) | Out-Null
 
     Write-Host "    Installed to: $targetPath"
 

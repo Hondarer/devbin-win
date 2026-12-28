@@ -76,6 +76,7 @@ function Resolve-PackageVersionFromZipEntry {
 
 # パッケージの有効バージョンを解決
 # VersionSource.Type が "ZipEntry" の場合はアーカイブ内から取得し、それ以外は定義の Version プロパティを使用
+# アーカイブがない場合は、定義の DownloadVersion を使用します。導入した版と比べて、更新があると分かるようにするためです。
 function Resolve-PackageVersion {
     param(
         [hashtable]$PackageConfig,
@@ -107,16 +108,8 @@ function Resolve-PackageVersion {
     if (-not [string]::IsNullOrWhiteSpace($ArchiveFile) -and (Test-Path $ArchiveFile -PathType Leaf)) {
         $candidateArchive = $ArchiveFile
     } else {
-        $archivePattern = if ($PackageConfig.ContainsKey("ArchivePattern")) { [string]$PackageConfig.ArchivePattern } else { "" }
-        if (-not [string]::IsNullOrWhiteSpace($archivePattern) -and (Test-Path $PackagesDir)) {
-            $candidate = Get-ChildItem -Path $PackagesDir -File -ErrorAction SilentlyContinue |
-                Where-Object { $_.Name -match $archivePattern } |
-                Sort-Object Name -Descending |
-                Select-Object -First 1
-            if ($candidate) {
-                $candidateArchive = $candidate.FullName
-            }
-        }
+        # 定義と異なる版のアーカイブが残っていても、その版を定義の版とみなさないよう、導入に使うものと同じ探し方をします。
+        $candidateArchive = [string](Find-ComponentArchiveFile -PackageConfig $PackageConfig -PackagesDir $PackagesDir)
     }
 
     $resolvedVersion = Resolve-PackageVersionFromZipEntry -ArchiveFile $candidateArchive -VersionSource $versionSource
@@ -124,5 +117,8 @@ function Resolve-PackageVersion {
         return $resolvedVersion
     }
 
+    if ([string]::IsNullOrWhiteSpace($fallbackVersion) -and $PackageConfig.ContainsKey("DownloadVersion")) {
+        return [string]$PackageConfig.DownloadVersion
+    }
     return $fallbackVersion
 }

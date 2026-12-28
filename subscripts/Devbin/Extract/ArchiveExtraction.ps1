@@ -44,10 +44,10 @@ function Expand-ArchiveToTemp {
             $absoluteArchive = (Resolve-Path $ArchiveFile).Path
             $absoluteTempDir = (Resolve-Path $TempDir).Path
 
-            & $tarPath -xf $absoluteArchive -C $absoluteTempDir
+            $exitCode = Invoke-ExternalCommand -FilePath $tarPath -ArgumentList @("-xf", $absoluteArchive, "-C", $absoluteTempDir)
 
-            if ($LASTEXITCODE -ne 0) {
-                throw "tar.exe extraction failed with exit code: $LASTEXITCODE"
+            if ($exitCode -ne 0) {
+                throw "tar.exe extraction failed with exit code: $exitCode"
             }
 
             Write-Host "    Successfully extracted $fileExtension file using tar.exe"
@@ -81,6 +81,86 @@ function Get-ExtractedSourcePath {
     }
 
     return $null
+}
+
+# 1 つのファイルを配置先へコピー (配置先のディレクトリがなければ作成)
+# 使用中のファイルへのコピーの失敗などは終了しないエラーのため、-ErrorAction Stop で例外にします。
+# 古いファイルが残ったまま、またはファイルが不足したまま、導入の成功として記録しないためです。
+function Copy-ComponentFile {
+    param(
+        [string]$SourcePath,
+        [string]$DestinationPath,
+        [switch]$UseLongPath
+    )
+
+    $destinationDir = Split-Path $DestinationPath -Parent
+    if ($UseLongPath) {
+        if (-not (New-LongPathDirectory -Path $destinationDir) -or
+            -not (Copy-LongPathFile -SourcePath $SourcePath -DestinationPath $DestinationPath)) {
+            throw "Failed to copy '$DestinationPath'"
+        }
+        return
+    }
+
+    try {
+        if ($destinationDir -and -not (Test-Path -LiteralPath $destinationDir)) {
+            New-Item -ItemType Directory -Path $destinationDir -Force -ErrorAction Stop | Out-Null
+        }
+        Copy-FileWithRetry -SourcePath $SourcePath -DestinationPath $DestinationPath
+    } catch {
+        throw "Failed to copy '$DestinationPath': $($_.Exception.Message)"
+    }
+}
+
+# 展開したディレクトリの配下のファイルを、相対パスを保って配置先へコピー (空ディレクトリは作成しない)
+# FilePattern はファイル名の正規表現、RenameFiles はファイル名の置き換え、Flatten は配置先の直下への配置の指定です。
+# ReplaceDirectories (配置先からの相対パス) は、写す前に、以前の中身を残さず取り除くディレクトリです。
+# 対象のファイルが 1 つもなければ、部品を使えないため例外にします。戻り値: 配置したファイルの相対パス
+function Copy-ExtractedFiles {
+    param(
+        [string]$SourceDir,
+        [string]$DestinationDir,
+        [string]$FilePattern = "",
+        [hashtable]$RenameFiles = $null,
+        [switch]$Flatten,
+        [switch]$UseLongPath,
+        [string[]]$ReplaceDirectories = @()
+    )
+
+    $sourceRoot = (Resolve-Path -LiteralPath $SourceDir -ErrorAction Stop).ProviderPath
+    $files = @(Get-ChildItem -LiteralPath $sourceRoot -Recurse -File -ErrorAction Stop |
+        Where-Object { -not $FilePattern -or $_.Name -match $FilePattern })
+    if ($files.Count -eq 0) {
+        throw "No file to install was found in '$SourceDir' (FilePattern: '$FilePattern')"
+    }
+
+    $relativePaths = @(foreach ($file in $files) {
+        $relativePath = if ($Flatten) { $file.Name } else { $file.FullName.Substring($sourceRoot.Length).TrimStart('\', '/') }
+        if ($RenameFiles -and $RenameFiles.ContainsKey($file.Name)) {
+            $newName = [string]$RenameFiles[$file.Name]
+            $parentDir = Split-Path $relativePath -Parent
+            $relativePath = if ($parentDir) { Join-Path $parentDir $newName } else { $newName }
+            Write-Host "    Renaming: $($file.Name) -> $newName"
+        }
+        $relativePath
+    })
+    $destinationPaths = @($relativePaths | ForEach-Object { Join-Path $DestinationDir $_ })
+    if ($ReplaceDirectories.Count -gt 0) {
+        # 取り除いた後では、リンクがあったことが分かりません。
+        Assert-ComponentPlacementPaths -Paths $destinationPaths
+        foreach ($directory in $ReplaceDirectories) {
+            $directoryPath = Join-Path $DestinationDir $directory
+            if (-not (Test-Path -LiteralPath $directoryPath)) { continue }
+            $removal = Remove-DirectoryTree -Path $directoryPath
+            if (-not $removal.Success) { throw $removal.ErrorMessage }
+        }
+    }
+    Register-ComponentPlacement -Paths $destinationPaths
+
+    for ($i = 0; $i -lt $files.Count; $i++) {
+        Copy-ComponentFile -SourcePath $files[$i].FullName -DestinationPath $destinationPaths[$i] -UseLongPath:$UseLongPath
+        $relativePaths[$i]
+    }
 }
 
 # 抽出後処理 (PostExtract) でコピーする追加ファイルのパスを解決

@@ -89,6 +89,7 @@ pysetup --> [pip-packages] : find-links 指定
 5. 共通のコアパッケージ一覧を使って `pip`、`setuptools`、`wheel`、`packaging`、`pytest` をインストール
 6. オンライン時は追加で依存込み wheel を `packages/pip-packages` に保存
 7. `._pth` と一時展開ディレクトリをクリーンアップ
+8. pip を導入できなければ、終了コード 1 を返す。呼び出し元は、導入の失敗として扱う
 
 実行コマンドは次の 2 系統です。
 

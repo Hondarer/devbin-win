@@ -3,6 +3,8 @@
 
 $script:ManifestFileName = ".devbin-manifest.json"
 $script:ManifestVersion = 1
+# npm で導入した部品の記録で、archiveFile に入れる値
+$script:NpmManagedArchiveName = "(npm install -g)"
 
 # マニフェストファイルの絶対パスを取得
 function Get-ManifestPath {
@@ -48,6 +50,14 @@ function Read-Manifest {
                     $manifest.components[$prop.Name].envVars[$envProp.Name] = $envProp.Value
                 }
             }
+            # 「作業中」の印 (ComponentProgress.ps1)。印のない記録には、これらの項目がありません。
+            if ($comp.PSObject.Properties["inProgress"] -and $comp.inProgress) {
+                $manifest.components[$prop.Name].inProgress = $true
+                if ($comp.PSObject.Properties["placementDirectory"]) {
+                    $manifest.components[$prop.Name].placementDirectory = [string]$comp.placementDirectory
+                    $manifest.components[$prop.Name].existingFiles = @($comp.existingFiles)
+                }
+            }
         }
 
         return $manifest
@@ -61,6 +71,8 @@ function Read-Manifest {
 }
 
 # マニフェストをアトミックに保存 (一時ファイル書き込み後に置換、失敗時は既存ファイルを保持)
+# 置換の直後に電源が切れても中身が失われないよう、置換の前に、一時ファイルの中身をディスクへ書き出します。
+# see: https://learn.microsoft.com/en-us/dotnet/api/system.io.filestream.flush (Flush(true))
 # 戻り値: 保存成功時は $true、失敗時は $false
 function Write-Manifest {
     param(
@@ -73,7 +85,16 @@ function Write-Manifest {
 
     try {
         $json = $Manifest | ConvertTo-Json -Depth 10
-        [System.IO.File]::WriteAllText($tmpPath, $json, [System.Text.Encoding]::UTF8)
+        $encoding = [System.Text.Encoding]::UTF8
+        $stream = [System.IO.File]::Create($tmpPath)
+        try {
+            foreach ($bytes in @($encoding.GetPreamble(), $encoding.GetBytes($json))) {
+                $stream.Write($bytes, 0, $bytes.Length)
+            }
+            $stream.Flush($true)
+        } finally {
+            $stream.Dispose()
+        }
 
         if (Test-Path $manifestPath) {
             [System.IO.File]::Replace($tmpPath, $manifestPath, [System.Management.Automation.Language.NullString]::Value)
@@ -127,6 +148,7 @@ function Remove-ComponentFromManifest {
 # 該当コンポーネントがインストールされているかを検証
 # マニフェストは devbin が最後に操作した結果です。NpmInstall コンポーネントは利用者が npm -g で追加・削除できるため、
 # Packages と InstallDir を渡した場合は、マニフェストではなく npm のグローバル ツリーの実物で判定します。
+# 途中で止まった部品も、記録とファイルが残るため含めます。使えるかどうかは、Get-ComponentStatus で判定します。
 function Test-ComponentInstalled {
     param(
         [hashtable]$Manifest,
@@ -134,6 +156,10 @@ function Test-ComponentInstalled {
         [array]$Packages = @(),
         [string]$InstallDir = ""
     )
+
+    if (Test-ComponentInProgress -Manifest $Manifest -ShortName $ShortName) {
+        return $true
+    }
 
     if (-not [string]::IsNullOrWhiteSpace($InstallDir) -and @($Packages).Count -gt 0) {
         $pkg = Get-PackageByShortName -ShortName $ShortName -Packages $Packages
@@ -165,26 +191,9 @@ function Test-ComponentFiles {
     return $false
 }
 
-# インストール前後のファイルスナップショットを比較し、新規追加された相対パス一覧を取得
-function Get-FileSnapshotDiff {
-    param(
-        [string]$InstallDir,
-        [hashtable]$Before
-    )
-
-    $after = Get-DirectorySnapshot -InstallDir $InstallDir
-    $newFiles = @()
-
-    foreach ($key in $after.Keys) {
-        if (-not $Before.ContainsKey($key)) {
-            $newFiles += $key
-        }
-    }
-
-    return $newFiles
-}
-
-# 対象ディレクトリ内のファイルスナップショット (相対パスから最終更新日時へのマッピング) を取得
+# 対象ディレクトリ内のファイルスナップショット (ファイルの相対パスの集合) を取得
+# 利用者のファイルを部品のファイルとして記録しないよう、シンボリック リンクとジャンクションの先のファイルは含めません。
+# 調べられないディレクトリがあれば、その場所を示す例外を発生させます。
 function Get-DirectorySnapshot {
     param([string]$InstallDir)
 
@@ -194,18 +203,13 @@ function Get-DirectorySnapshot {
         return $snapshot
     }
 
-    try {
-        $items = Get-ChildItem -Path $InstallDir -Recurse -File -ErrorAction SilentlyContinue
-        foreach ($item in $items) {
-            # マニフェストファイル自身はスナップショットから除外
-            if ($item.Name -eq $script:ManifestFileName) {
-                continue
-            }
-            $relativePath = $item.FullName.Substring($InstallDir.Length).TrimStart('\', '/')
-            $snapshot[$relativePath] = $item.LastWriteTimeUtc
+    $rootPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir).TrimEnd('\', '/')
+    foreach ($filePath in (Get-DirectoryFilePaths -Path $rootPath)) {
+        # マニフェストファイル自身はスナップショットから除外
+        if ([System.IO.Path]::GetFileName($filePath) -eq $script:ManifestFileName) {
+            continue
         }
-    } catch {
-        # スナップショット取得時の例外は無視
+        $snapshot[$filePath.Substring($rootPath.Length).TrimStart('\', '/')] = $true
     }
 
     return $snapshot
@@ -257,7 +261,8 @@ function Initialize-LegacyManifest {
 
 # インストール先ディレクトリおよびマニフェストを初期化
 # マニフェストが存在せず既存ファイルが検出された場合は、レガシーマニフェストを自動生成して保存
-# 戻り値: Manifest (ハッシュテーブル) / LegacyDetected (ブール値) / Saved (ブール値) を含むオブジェクト
+# 途中で止まった部品がある場合は、途中のファイルの範囲を確定して保存
+# 戻り値: Manifest (ハッシュテーブル) / LegacyDetected (ブール値) / Saved (ブール値) / InterruptedResolved (途中のファイルの範囲を確定できたか) を含むオブジェクト
 function Initialize-ComponentManifest {
     param(
         [string]$InstallDir,
@@ -269,6 +274,7 @@ function Initialize-ComponentManifest {
     }
 
     $manifest = Read-Manifest -InstallDir $InstallDir
+    $interruptedResolved = Resolve-InterruptedComponentFiles -InstallDir $InstallDir -Manifest $manifest
     $manifestPath = Get-ManifestPath -InstallDir $InstallDir
     $legacyDetected = $false
     $saved = $true
@@ -286,5 +292,85 @@ function Initialize-ComponentManifest {
         Manifest       = $manifest
         LegacyDetected = $legacyDetected
         Saved          = $saved
+        InterruptedResolved = $interruptedResolved
     }
+}
+
+# 導入の記録が、npm で導入した部品のものかを調べます。
+function Test-ComponentRecordNpmManaged {
+    param([hashtable]$ComponentData)
+
+    return ([string]$ComponentData.archiveFile -eq $script:NpmManagedArchiveName)
+}
+
+# 記録と定義のパスを比べるため、区切り文字と大文字・小文字をそろえ、末尾の区切り文字を除きます。
+function ConvertTo-ComponentPathKey {
+    param([string]$Path)
+
+    return ($Path -replace '/', '\').TrimEnd('\').ToLowerInvariant()
+}
+
+# パスの一覧を、Test-ComponentPathCovered で照合するためのハッシュテーブルへ変換します (空の項目は除外)。
+function ConvertTo-ComponentPathSet {
+    param([string[]]$Paths)
+
+    $set = @{}
+    foreach ($path in @($Paths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
+        $set[(ConvertTo-ComponentPathKey -Path $path)] = $true
+    }
+    return $set
+}
+
+# Path が PathSet のいずれかと一致するか、いずれかの配下にあるかを判定します。
+# TargetDirectory を持つ部品はディレクトリ名だけを記録するため、上位のディレクトリもさかのぼって照合します。
+# InsideOnly を指定した場合は、一致するものを含めず、配下にあるかだけを判定します。
+function Test-ComponentPathCovered {
+    param(
+        [string]$Path,
+        [hashtable]$PathSet,
+        [switch]$InsideOnly
+    )
+
+    $key = ConvertTo-ComponentPathKey -Path $Path
+    if (-not $InsideOnly -and $PathSet.ContainsKey($key)) {
+        return $true
+    }
+
+    $separatorIndex = $key.LastIndexOf('\')
+    while ($separatorIndex -gt 0) {
+        $key = $key.Substring(0, $separatorIndex)
+        if ($PathSet.ContainsKey($key)) {
+            return $true
+        }
+        $separatorIndex = $key.LastIndexOf('\')
+    }
+    return $false
+}
+
+# 廃止した部品 (導入の記録にあり、パッケージ定義にない部品) の ShortName を返します。
+function Get-RetiredComponentNames {
+    param(
+        [hashtable]$Manifest,
+        [array]$Packages
+    )
+
+    $defined = @{}
+    foreach ($package in $Packages) {
+        $defined[[string]$package.ShortName] = $true
+    }
+    return @($Manifest.components.Keys | Where-Object { -not $defined.ContainsKey([string]$_) } | Sort-Object)
+}
+
+# 廃止した部品が記録しているパスを、Test-ComponentPathCovered で照合できるハッシュテーブルで返します。
+function Get-RetiredComponentPaths {
+    param(
+        [hashtable]$Manifest,
+        [array]$Packages
+    )
+
+    $paths = @()
+    foreach ($shortName in @(Get-RetiredComponentNames -Manifest $Manifest -Packages $Packages)) {
+        $paths += @($Manifest.components[$shortName].files)
+    }
+    return (ConvertTo-ComponentPathSet -Paths $paths)
 }

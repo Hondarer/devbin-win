@@ -108,6 +108,17 @@ Describe "Set-MenuSelectionState" {
         }
     }
 
+    It "壊れている項目は再インストールを選ぶ" {
+        InModuleScope Devbin {
+            $checked = @{}
+            $reinstall = @{}
+            Set-MenuSelectionState -Checked $checked -Reinstall $reinstall -ShortName "a" `
+                -Status "Broken" -IsDisabled $false -HasAnyInstalled $true -IsDefaultChecked $false
+
+            "$($checked["a"]) $($reinstall["a"])" | Should Be "True True"
+        }
+    }
+
     It "初回導入では既定の選択に従う" {
         InModuleScope Devbin {
             $checked = @{}
@@ -302,6 +313,149 @@ Describe "Initialize-MenuState" {
         } finally {
             Remove-TestDirectory -Path $global:DevbinTestHomeDir
             Remove-Variable -Name DevbinTestHomeDir -Scope Global -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+Describe "廃止した部品と表示しない部品のメニューでの扱い" {
+
+    # 更新前の環境: old (廃止) が tool.exe と lib.dll を持ち、app は導入済みです。
+    function New-TestUpgradeFixture {
+        $installDir = New-TestDirectory
+        foreach ($file in @("tool.exe", "lib.dll", "app.exe")) {
+            New-Item -ItemType File -Path (Join-Path $installDir $file) -Force | Out-Null
+        }
+        return @{
+            InstallDir = $installDir
+            Packages   = @(
+                (New-TestPackage -ShortName "lib" -DetectFiles @("lib.dll") -Extra @{ Hidden = $true }),
+                (New-TestPackage -ShortName "app" -DependsOn @("lib") -DetectFiles @("app.exe")),
+                (New-TestPackage -ShortName "tool" -DetectFiles @("tool.exe")),
+                (New-TestPackage -ShortName "other" -DetectFiles @("other.exe") -Extra @{ DefaultChecked = $true })
+            )
+            Manifest   = New-TestManifest -Components @{
+                old = (New-TestManifestEntry -Files @("tool.exe", "lib.dll"))
+                app = (New-TestManifestEntry -Files @("app.exe"))
+            }
+        }
+    }
+
+    It "廃止した部品のファイルを除いて状態を判定し、置き換える項目を選択する" {
+        $global:DevbinTestFixture = New-TestUpgradeFixture
+        try {
+            InModuleScope Devbin {
+                $fixture = $global:DevbinTestFixture
+                $state = Initialize-MenuState -Packages $fixture.Packages -Manifest $fixture.Manifest -InstallDir $fixture.InstallDir -ScriptDir (Join-Path $fixture.InstallDir "subscripts")
+
+                $state.Statuses["lib"] | Should Be "NotInstalled"
+                $state.Statuses["app"] | Should Be "Installed"
+                $state.Statuses["tool"] | Should Be "NotInstalled"
+                $state.Checked["tool"] | Should Be $true
+                $state.Checked["other"] | Should Be $false
+                # 廃止 (old) と、依存部品 (lib) の導入の 2 件です。表示している tool の導入は数えません。
+                Get-UnlistedChangeNotice -State $state | Should Be " 表示していない部品に 2 件の変更があります。Enter で確認できます。"
+
+                # 適用に失敗して記録が残った場合も、同じ選択を保ちます。
+                $state.Checked["tool"] = $false
+                Update-MenuStatuses -State $state -Plan ([PSCustomObject]@{ Uninstall = @([PSCustomObject]@{ ShortName = "lib" }) })
+                $state.Checked["tool"] | Should Be $true
+                $state.Checked.ContainsKey("lib") | Should Be $false
+            }
+        } finally {
+            Remove-TestDirectory -Path $global:DevbinTestFixture.InstallDir
+            Remove-Variable -Name DevbinTestFixture -Scope Global -ErrorAction SilentlyContinue
+        }
+    }
+
+    It "表示していない部品に変更がなければ案内を表示しない" {
+        $global:DevbinTestFixture = New-TestUpgradeFixture
+        try {
+            $global:DevbinTestFixture.Manifest = New-TestManifest -Components @{
+                lib = (New-TestManifestEntry -Files @("lib.dll"))
+                app = (New-TestManifestEntry -Files @("app.exe"))
+            }
+            InModuleScope Devbin {
+                $fixture = $global:DevbinTestFixture
+                $state = Initialize-MenuState -Packages $fixture.Packages -Manifest $fixture.Manifest -InstallDir $fixture.InstallDir -ScriptDir (Join-Path $fixture.InstallDir "subscripts")
+                Get-UnlistedChangeNotice -State $state | Should Be ""
+            }
+        } finally {
+            Remove-TestDirectory -Path $global:DevbinTestFixture.InstallDir
+            Remove-Variable -Name DevbinTestFixture -Scope Global -ErrorAction SilentlyContinue
+        }
+    }
+
+    It "確認画面の先頭に廃止した部品を示し、依存部品の削除も示す" {
+        InModuleScope Devbin {
+            $global:DevbinTestLines = @()
+            Mock Write-Host { $global:DevbinTestLines += [string]$Object }
+            $entry = { param($Name) [PSCustomObject]@{ ShortName = $Name; Name = $Name } }
+            Show-ChangePlan -Plan ([PSCustomObject]@{
+                Retire = @((& $entry "old")); Install = @((& $entry "new")); Reinstall = @((& $entry "app"))
+                Uninstall = @((& $entry "lib")); Forget = @()
+            })
+            (@($global:DevbinTestLines | Where-Object { $_ }) -join "|") |
+                Should Be "=== 適用内容の確認 ===| 廃止した部品の削除:|   - old| インストール:|   + new| 再インストール/アップデート:|   ~ app| アンインストール:|   - lib"
+            Remove-Variable -Name DevbinTestLines -Scope Global -ErrorAction SilentlyContinue
+        }
+    }
+
+    It "適用結果に、廃止した部品の削除と、削除できなかった理由を示す" {
+        InModuleScope Devbin {
+            $global:DevbinTestLines = @()
+            Mock Write-Host { $global:DevbinTestLines += [string]$Object }
+            Show-ChangeOutcome -Outcome ([PSCustomObject]@{
+                Success = $false; Aborted = $true
+                Results = @(
+                    (New-ComponentChangeResult -Status "Retired" -ShortName "old-a"),
+                    (New-ComponentChangeResult -Status "Failed" -ShortName "old-b" -Message "理由")
+                )
+            })
+            ($global:DevbinTestLines -contains "   Retired: old-a") | Should Be $true
+            ($global:DevbinTestLines -contains "   Failed: old-b - 理由") | Should Be $true
+            Remove-Variable -Name DevbinTestLines -Scope Global -ErrorAction SilentlyContinue
+        }
+    }
+
+    It "変更を始めなかった場合は、理由と対象をすべて示し、完了済みの操作の案内を示さない" {
+        InModuleScope Devbin {
+            $global:DevbinTestLines = @()
+            Mock Write-Host { $global:DevbinTestLines += [string]$Object }
+            $item = { param($Name, $Item) [PSCustomObject]@{ ShortName = $Name; Name = $Name; Item = $Item } }
+            Show-ChangeOutcome -Outcome ([PSCustomObject]@{
+                Success = $false; Aborted = $true; NotStarted = $true; Results = @(); MissingSources = @()
+                FilesInUse = @((& $item "CMake" "cmake.exe"), (& $item "GNU Make" "make.exe"))
+            })
+            Show-ChangeOutcome -Outcome ([PSCustomObject]@{
+                Success = $false; Aborted = $true; NotStarted = $true; Results = @(); FilesInUse = @()
+                MissingSources = @((& $item "GNU Make" "make.zst"))
+            })
+            (@($global:DevbinTestLines | Where-Object { $_ }) -join "|") | Should Be ("=== 適用結果 ===|" +
+                " 変更を始めませんでした。次のファイルが使用中です。このフォルダーのツールを終了してから、もう一度適用してください。|   CMake: cmake.exe|   GNU Make: make.exe|" +
+                "=== 適用結果 ===| 変更を始めませんでした。次の配布物を用意できません。|   GNU Make: make.zst|" +
+                " ネットワークの接続を確かめるか、配布物を packages に置くか、次のように選択を変えてから、もう一度適用してください。|" +
+                "   導入済みの部品を今の版のまま残す: Space キーで [X] (今のまま) にします。|     「この配布物を必要とする部品」がある場合は、その部品をすべて [X] にします。|" +
+                "   新しく導入する部品をやめる: Space キーで [ ] (選択なし) にします。")
+
+            $global:DevbinTestLines = @()
+            $unchecked = & $item "CMake" "C:\bin\cmake (拒否)"
+            $unchecked | Add-Member -NotePropertyName Unchecked -NotePropertyValue $true
+            Show-ChangeOutcome -Outcome ([PSCustomObject]@{ Success = $false; Aborted = $true; NotStarted = $true; Results = @(); MissingSources = @(); FilesInUse = @($unchecked) })
+            (@($global:DevbinTestLines | Where-Object { $_ }) -join "|") | Should Be ("=== 適用結果 ===|" +
+                " 変更を始めませんでした。次のフォルダーの中を調べられません。アクセス権などの原因を取り除いてから、Manage-Bin.cmd を開き直してください。|   CMake: C:\bin\cmake (拒否)")
+
+            $global:DevbinTestLines = @()
+            $linked = [PSCustomObject]@{ ShortName = "cmake"; Name = "CMake"; Item = "share"; Target = "D:\work\share" }
+            Show-ChangeOutcome -Outcome ([PSCustomObject]@{ Success = $false; Aborted = $true; NotStarted = $true; Results = @(); MissingSources = @(); LinkedPaths = @($linked); FilesInUse = @() })
+            (@($global:DevbinTestLines | Where-Object { $_ }) -join "|") | Should Be ("=== 適用結果 ===|" +
+                " 変更を始めませんでした。部品のファイルの場所が、次のリンクの先になります。リンクを外してから、もう一度適用してください。|   CMake: share (リンクの先: D:\work\share)")
+
+            $global:DevbinTestLines = @()
+            $source = & $item "lib" "lib.zst"
+            foreach ($property in @{ KeepNames = @("a", "b"); StillRequired = $true }.GetEnumerator()) { $source | Add-Member -NotePropertyName $property.Key -NotePropertyValue $property.Value }
+            Show-ChangeOutcome -Outcome ([PSCustomObject]@{ Success = $false; Aborted = $true; NotStarted = $true; Results = @(); FilesInUse = @(); MissingSources = @($source) })
+            ($global:DevbinTestLines -join "|") | Should Match "この配布物を使う部品: a、b \(\[X\] にしても、この配布物は必要です\)"
+            Remove-Variable -Name DevbinTestLines -Scope Global -ErrorAction SilentlyContinue
         }
     }
 }
@@ -535,9 +689,9 @@ Describe "メニューの分割" {
 
     It "Menu が責務ごとのファイルに分かれている" {
         $menuDir = Join-Path $subscriptsDir "Devbin\Menu"
-        $files = @(Get-ChildItem $menuDir -Filter "*.ps1" | ForEach-Object { $_.Name } | Sort-Object)
+        $files = Get-ChildItem $menuDir -Filter "*.ps1" | ForEach-Object { $_.Name } | Join-SortedText
 
-        ($files -join ",") | Should Be "ConsoleInput.ps1,MenuActions.ps1,MenuLoop.ps1,MenuNavigation.ps1,MenuRender.ps1,MenuState.ps1"
+        $files | Should Be "ConsoleInput.ps1,MenuActions.ps1,MenuLoop.ps1,MenuNavigation.ps1,MenuRender.ps1,MenuState.ps1"
     }
 
     It "コンソール入力の定義は読み込み時に走らせない" {
@@ -669,6 +823,16 @@ Describe "区切りの表示幅" {
             (Get-MenuHeadingText -Name "基盤" -Width 8) | Should Be " --- 基-"
             (Get-MenuHeadingText -Name "MkDocs" -Width 16) | Should Be " --- MkDocs ----"
             (Get-MenuHeadingText -Name "基盤" -Width 0) | Should Be ""
+        }
+    }
+}
+
+Describe "案内の表示幅" {
+    It "日本語を 2 セルとして数え、空白で埋めるか切り詰める" {
+        InModuleScope Devbin {
+            Get-MenuCellText -Text " 変更" -Width 8 | Should Be " 変更   "
+            Get-MenuCellText -Text " 変更" -Width 4 | Should Be " 変 "
+            Get-MenuCellText -Text "" -Width 3 | Should Be "   "
         }
     }
 }

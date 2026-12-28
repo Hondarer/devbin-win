@@ -18,6 +18,7 @@ Import-Module $script:DevbinNpmModulePath -Force -ErrorAction Stop
 $script:DevbinSourceFiles = @(
     "Context\DevbinContext.ps1"
     "Platform\CommandLookup.ps1"
+    "Platform\ExternalCommand.ps1"
     "Platform\TempDirectory.ps1"
     "Platform\FileSystem.ps1"
     "Platform\ModulePath.ps1"
@@ -41,6 +42,7 @@ $script:DevbinSourceFiles = @(
     "Catalog\PackageFileName.ps1"
     "Catalog\PipPackage.ps1"
     "State\Manifest.ps1"
+    "State\ComponentProgress.ps1"
     "State\ComponentStatus.ps1"
     "Packages\FileDownload.ps1"
     "Packages\ArchivePackage.ps1"
@@ -166,13 +168,15 @@ Export-ModuleMember -Function @(
     'Remove-ComponentFromManifest',
     'Test-ComponentInstalled',
     'Test-ComponentFiles',
+    'Test-ComponentPathCovered',
+    'Get-RetiredComponentNames',
+    'Get-RetiredComponentPaths',
     'Initialize-LegacyManifest',
     'Initialize-ComponentManifest',
     'Compare-PackageVersion',
     'Test-ComponentUpdateable',
     'Get-ComponentStatus',
     'Get-DirectorySnapshot',
-    'Get-FileSnapshotDiff',
     # Packages
     'Save-DownloadedFile',
     'Unblock-PackageFiles',
@@ -214,6 +218,7 @@ Export-ModuleMember -Function @(
     'Test-ComponentSourceAvailable',
     'Test-ComponentTreeSourceAvailable',
     'Resolve-ComponentSource',
+    'Resolve-ComponentEnvVars',
     'Set-ComponentEnvVars',
     'Remove-ComponentEnvVars',
     'Add-ComponentPathDirs',
@@ -225,11 +230,13 @@ Export-ModuleMember -Function @(
     'Install-Component',
     'Get-OtherComponentFiles',
     'Get-ComponentRootDirectories',
-    'Remove-ComponentCleanupFiles',
+    'Get-ComponentCleanupFiles',
     'Remove-ComponentInstalledFiles',
     'Uninstall-Component',
     'Update-Component',
+    'Remove-RetiredComponent',
     'Remove-OrphanDependencies',
+    'Get-UnlistedComponentChangeCount',
     'New-ComponentChangePlan',
     'Invoke-ComponentChangePlan',
     # Menu

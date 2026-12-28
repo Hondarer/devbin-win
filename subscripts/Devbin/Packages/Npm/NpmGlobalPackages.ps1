@@ -31,6 +31,8 @@ function Invoke-NpmCli {
         [Parameter(Mandatory)][string[]]$Arguments
     )
 
+    # 標準エラーへの警告を例外にしません (Invoke-ExternalCommand の説明を参照)。成否は終了コードで判定します。
+    $ErrorActionPreference = "Continue"
     $previousPath = $env:PATH
     $nodeDirectory = Split-Path -Parent $NpmCommandPath
     if (-not [string]::IsNullOrWhiteSpace($nodeDirectory) -and
@@ -266,7 +268,9 @@ function Remove-NpmGlobalPackageFiles {
         }
     }
 
-    Remove-Item -LiteralPath $packageDirectory -Recurse -Force
+    # npm link で作られたリンクの場合は、リンクだけを取り除きます。
+    $removal = Remove-DirectoryTree -Path $packageDirectory
+    if (-not $removal.Success) { throw $removal.ErrorMessage }
     $scopeDirectory = Split-Path $packageDirectory -Parent
     if ((Split-Path $scopeDirectory -Leaf).StartsWith("@") -and
         -not [System.IO.Directory]::EnumerateFileSystemEntries($scopeDirectory).GetEnumerator().MoveNext()) {

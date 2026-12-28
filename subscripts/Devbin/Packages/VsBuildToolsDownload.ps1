@@ -53,6 +53,8 @@ function Invoke-VsBuildToolsDownload {
         }
     }
 
+    # 既定値は相対パスのため、実行したフォルダーによらず、導入の処理と同じ場所を渡します。
+    $parameters.DownloadsPath = Join-Path (Split-Path -Parent $SubscriptsDir) "packages\vsbt"
     $parameters.DownloadOnly = $true
     $parameters.AcceptLicense = $true
     $parameters.SkipDevbinModuleImport = $true
@@ -64,11 +66,9 @@ function Invoke-VsBuildToolsDownload {
     Write-Host "  HostArch: $($parameters.HostArch)"
     Write-Host ""
 
-    & $vsbtScript @parameters
-    # 外部プロセスの終了コード ($LASTEXITCODE) を直ちに退避
-    $exitCode = $LASTEXITCODE
+    $exitCode = Invoke-VsBuildToolsScript -ScriptPath $vsbtScript -Parameters $parameters
 
-    if ($null -ne $exitCode -and $exitCode -ne 0) {
+    if ($exitCode -ne 0) {
         return [PSCustomObject]@{
             Success = $false
             Skipped = $false
@@ -81,4 +81,17 @@ function Invoke-VsBuildToolsDownload {
         Skipped = $false
         Message = "Visual Studio Build Tools を取得しました"
     }
+}
+
+# Setup-VSBT.ps1 を実行し、出力を画面へ送って、終了コードだけを返します。
+# Setup-VSBT.ps1 は成功すると終了コードを設定しないため、以前のコマンドの終了コードで判定しないよう、先に 0 にします。
+function Invoke-VsBuildToolsScript {
+    param(
+        [string]$ScriptPath,
+        [hashtable]$Parameters
+    )
+
+    $global:LASTEXITCODE = 0
+    & $ScriptPath @Parameters | Out-Host
+    return $LASTEXITCODE
 }

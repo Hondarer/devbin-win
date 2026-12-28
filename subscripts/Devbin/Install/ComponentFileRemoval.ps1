@@ -1,5 +1,5 @@
 ﻿# ComponentFileRemoval.ps1
-# アンインストール時におけるインストール済みファイルの削除処理
+# 削除するファイルの列挙、使用中の確認、およびインストール済みファイルの削除処理
 
 # 対象コンポーネント以外のコンポーネントがマニフェストに記録しているファイルを収集します。
 function Get-OtherComponentFiles {
@@ -20,10 +20,31 @@ function Get-OtherComponentFiles {
     return $result
 }
 
-# コンポーネント自身が実行時に生成するファイル (自己更新時のバックアップ等) を CleanupPatterns に基づいて削除します。
+# ほかのプログラムが使用中のファイルかを調べます。
+# 共有しない指定で書き込み用に開き、共有違反 (ERROR_SHARING_VIOLATION = 32) で失敗した場合だけを使用中とします。書き込まないため、中身と日時は変わりません。
+# 書き込み用に開くのは、ハンドルを閉じた後もイメージとして割り当てられたままの実行中の exe と読み込み済みの DLL も、共有違反になるためです。
+# 読み取り専用のファイルなど、ほかの理由で開けないファイルは使用中とせず、削除の結果に従います。
+# see: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew (dwShareMode)
+# see: https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-mmflushimagesection (MmFlushForWrite)
+# see: https://github.com/microsoft/Windows-driver-samples/blob/main/filesys/fastfat/create.c (割り当て中のイメージを書き込み用に開くと STATUS_SHARING_VIOLATION)
+function Test-FileInUse {
+    param([string]$Path)
+
+    $existingPath = Resolve-ExistingPath -Path $Path
+    if (-not $existingPath) { return $false }
+    try {
+        $stream = [System.IO.File]::Open($existingPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        $stream.Dispose()
+        return $false
+    } catch {
+        return (Test-SharingViolation -Exception $_.Exception)
+    }
+}
+
+# コンポーネント自身が実行時に生成したファイル (自己更新時のバックアップ等) を、CleanupPatterns に基づいて列挙します。
 # パターンは $InstallDir からの相対パスで、ファイル名部分にのみワイルドカードを使用できます。
-# 他コンポーネントがマニフェストに記録しているファイルは削除しません。
-function Remove-ComponentCleanupFiles {
+# 他コンポーネントがマニフェストに記録しているファイルは含めません。
+function Get-ComponentCleanupFiles {
     param(
         [string]$ShortName,
         [hashtable]$PackageConfig,
@@ -31,16 +52,10 @@ function Remove-ComponentCleanupFiles {
         [hashtable]$Manifest
     )
 
-    $patterns = if ($PackageConfig.ContainsKey("CleanupPatterns")) {
-        @($PackageConfig.CleanupPatterns) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    } else {
-        @()
-    }
-    if (@($patterns).Count -eq 0) { return }
+    if (-not $PackageConfig.ContainsKey("CleanupPatterns")) { return }
 
     $allOtherFiles = Get-OtherComponentFiles -Manifest $Manifest -ShortName $ShortName
-
-    foreach ($pattern in $patterns) {
+    foreach ($pattern in @($PackageConfig.CleanupPatterns) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) {
         $relativeDir = Split-Path $pattern -Parent
         $leafPattern = Split-Path $pattern -Leaf
         $searchDir = if ($relativeDir) { Join-Path $InstallDir $relativeDir } else { $InstallDir }
@@ -48,15 +63,29 @@ function Remove-ComponentCleanupFiles {
 
         foreach ($item in @(Get-ChildItem -LiteralPath $searchDir -Filter $leafPattern -File -Force -ErrorAction SilentlyContinue)) {
             $relativePath = if ($relativeDir) { Join-Path $relativeDir $item.Name } else { $item.Name }
-            if ($allOtherFiles.ContainsKey($relativePath)) {
-                continue
+            if (-not $allOtherFiles.ContainsKey($relativePath)) {
+                $relativePath
             }
-            try {
-                Remove-Item -LiteralPath $item.FullName -Force -ErrorAction Stop
-                Write-Host "    Removed: $relativePath"
-            } catch {
-                # 実行中のプロセスが使用しているファイルは削除できないため、警告にとどめます。
-                Write-Host "    Warning: Failed to remove '$relativePath': $($_.Exception.Message)" -ForegroundColor Yellow
+        }
+    }
+}
+
+# pip の部品の導入の記録 (site-packages の <名前>-<版>.dist-info) の相対パスを返します。
+function Get-PipDistInfoPaths {
+    param(
+        [hashtable]$PackageConfig,
+        [string]$InstallDir
+    )
+
+    # markitdown[all] のような追加機能の指定は、導入の記録の名前に含まれません。
+    $packageName = Get-NormalizedPipPackageName -Name (([string]$PackageConfig.PipPackage) -split '\[', 2)[0]
+    foreach ($rootName in @(Get-ComponentRootDirectories -Paths @($PackageConfig.DetectFiles))) {
+        $sitePackages = Join-Path $rootName "Lib\site-packages"
+        $searchDir = Join-Path $InstallDir $sitePackages
+        if (-not (Test-Path -LiteralPath $searchDir -PathType Container)) { continue }
+        foreach ($directory in @(Get-ChildItem -LiteralPath $searchDir -Filter "*.dist-info" -Directory)) {
+            if ((Get-NormalizedPipPackageName -Name ($directory.Name -split '-')[0]) -eq $packageName) {
+                Join-Path $sitePackages $directory.Name
             }
         }
     }
@@ -73,8 +102,191 @@ function Get-ComponentRootDirectories {
         Sort-Object -Unique)
 }
 
-# マニフェストのファイル一覧または DetectFiles に基づいてインストール成果物を削除します。
-# 他のコンポーネントから参照されている共有ファイルおよびディレクトリは保持します。
+# ファイルの記録がない部品が、ディレクトリをその部品のものとして持つかを調べます。
+# 検出用のファイルが配下にあるか、導入の記録の PathDirs が配下を指す場合に、持つとします。
+# それ以外のディレクトリは、部品の配置が変わる前から利用者が使っている可能性があるため、持つとみなしません。
+function Test-ComponentOwnsDirectory {
+    param(
+        [string]$DirectoryName,
+        [string[]]$DetectFiles,
+        [string[]]$PathDirs,
+        [string]$RootDir
+    )
+
+    $directorySet = ConvertTo-ComponentPathSet -Paths @($DirectoryName)
+    foreach ($name in @($DetectFiles | Where-Object { $_ })) {
+        if ((Test-ComponentPathCovered -Path $name -PathSet $directorySet) -and (Test-Path -LiteralPath (Join-Path $RootDir $name))) { return $true }
+    }
+    return @($PathDirs | Where-Object { $_ -and (Test-ComponentPathCovered -Path $_ -PathSet $directorySet) }).Count -gt 0
+}
+
+# コンポーネントの削除で取り除くファイルとディレクトリの、存在するものの一覧 (Name / Path) を返します。
+# 変更を始める前の使用中の確認と、実際の削除で範囲がずれないよう、両方でこの一覧を使います。
+# 他のコンポーネントの記録にある共有ファイルおよびディレクトリは含めません。
+function Get-ComponentRemovalTargets {
+    param(
+        [string]$ShortName,
+        [hashtable]$PackageConfig,
+        [string]$InstallDir,
+        [hashtable]$Manifest,
+        [string[]]$Files = @(),
+        # 導入の記録の PathDirs
+        [string[]]$PathDirs = @()
+    )
+
+    $rootDir = Get-ComponentRootDirectory -InstallDir $InstallDir -PackageConfig $PackageConfig
+    $detectFiles = @(if ($PackageConfig.ContainsKey("DetectFiles")) { @($PackageConfig.DetectFiles) | Where-Object { $_ } })
+    $recordedFiles = @($Files | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    # 途中で止まった部品の記録には、置くファイルをすべて加えてあるため、記録にないものを推測して加えません。
+    $hasFileRecord = $recordedFiles.Count -gt 0 -or (Test-ComponentInProgress -Manifest $Manifest -ShortName $ShortName)
+    # マニフェストに記録されない実行時の生成ファイル
+    $names = @(Get-ComponentCleanupFiles -ShortName $ShortName -PackageConfig $PackageConfig -InstallDir $rootDir -Manifest $Manifest)
+
+    if (Test-ComponentOfficialRooted -PackageConfig $PackageConfig) {
+        # 公式の導入先 (HOME 配下や %LOCALAPPDATA%) へ導入したコンポーネントは、公式のアンインストール手順と同じく、DetectFiles と CleanupPatterns に一致するファイルだけを削除します。
+        # 公式の導入先のディレクトリ (.local など) は他のツールやツール自身のデータと共有するため、ディレクトリ単位の削除は行いません。
+        $names += @($detectFiles | Where-Object { Test-Path -LiteralPath (Join-Path $rootDir $_) -PathType Leaf })
+    } else {
+        $allOtherFiles = Get-OtherComponentFiles -Manifest $Manifest -ShortName $ShortName
+        if ($hasFileRecord) {
+            # TargetDirectory へ導入した部品は、そのディレクトリを記録しているため、ディレクトリごと削除します。
+            # 記録にない TargetDirectory は、利用者のものである可能性があるため、削除しません。
+            $names += @($recordedFiles | Where-Object { -not $allOtherFiles.ContainsKey($_) })
+        } elseif ($PackageConfig.ContainsKey("TargetDirectory") -and $PackageConfig.TargetDirectory -and
+            (Test-Path -LiteralPath (Join-Path $rootDir $PackageConfig.TargetDirectory)) -and
+            (Test-ComponentOwnsDirectory -DirectoryName $PackageConfig.TargetDirectory -DetectFiles $detectFiles -PathDirs $PathDirs -RootDir $rootDir)) {
+            $names += $PackageConfig.TargetDirectory
+        } else {
+            # ファイル一覧が存在しない場合 (マニフェストを持たないレガシー導入など) は所有関係を特定できないため、
+            # DetectFiles と、そのルート ディレクトリのうち、この部品が持ち、他コンポーネントから参照されていないものを対象にします。
+            $names += $detectFiles
+            if ([string]$PackageConfig.ExtractStrategy -eq "PipInstall") {
+                # pip の部品のルート ディレクトリは Python のものです。pip が導入済みとみなして導入を省かないよう、pip の導入の記録だけを加えます。
+                $names += @(Get-PipDistInfoPaths -PackageConfig $PackageConfig -InstallDir $rootDir)
+                $detectFiles = @()
+            }
+            foreach ($rootName in @(Get-ComponentRootDirectories -Paths $detectFiles)) {
+                if (-not (Test-Path -LiteralPath (Join-Path $rootDir $rootName) -PathType Container)) { continue }
+                if (-not (Test-ComponentOwnsDirectory -DirectoryName $rootName -DetectFiles $detectFiles -PathDirs $PathDirs -RootDir $rootDir)) { continue }
+                $otherReferences = @($allOtherFiles.Keys | Where-Object { $_ -match "^$([regex]::Escape($rootName))[\\\/]" })
+                if ($otherReferences.Count -eq 0) {
+                    $names += $rootName
+                }
+            }
+        }
+    }
+
+    foreach ($name in $names) {
+        $fullPath = Join-Path $rootDir $name
+        if (Resolve-ExistingPath -Path $fullPath) {
+            [PSCustomObject]@{ Name = $name; Path = $fullPath }
+        }
+    }
+}
+
+# 部品のものとして記録するファイルとディレクトリの一覧を返します。
+# 導入の記録に一覧がない部品 (レガシー導入など) は、検出用のファイルを消した後も続きから削除できるよう、いま削除の対象になるものを返します。
+function Get-ComponentRecordedFiles {
+    param(
+        [string]$ShortName,
+        [hashtable]$PackageConfig,
+        [string]$InstallDir,
+        [hashtable]$Manifest
+    )
+
+    $componentData = $Manifest.components[$ShortName]
+    $files = @(if ($componentData) { $componentData.files | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } })
+    if ($files.Count -gt 0 -or [string]$PackageConfig.ExtractStrategy -eq "NpmInstall" -or (Test-ComponentOfficialRooted -PackageConfig $PackageConfig)) {
+        return $files
+    }
+    return @(Get-ComponentRemovalTargets -ShortName $ShortName -PackageConfig $PackageConfig -InstallDir $InstallDir -Manifest $Manifest `
+            -PathDirs @(if ($componentData) { $componentData.pathDirs }) | ForEach-Object { $_.Name })
+}
+
+# 1 つのファイルまたはディレクトリを削除します。-Quiet を指定すると、失敗だけを表示します。
+# 戻り値: 削除できたか、すでになければ $true
+function Remove-ComponentPath {
+    param(
+        [string]$Path,
+        [string]$Name,
+        [switch]$Quiet
+    )
+
+    $existingPath = Resolve-ExistingPath -Path $Path
+    if (-not $existingPath) { return $true }
+
+    $errorMessage = ""
+    if ((Test-Path -LiteralPath $existingPath -PathType Container) -or [System.IO.Directory]::Exists($existingPath)) {
+        $removal = Remove-DirectoryTree -Path $Path
+        if (-not $removal.Success) { $errorMessage = $removal.ErrorMessage }
+    } else {
+        try {
+            # 読み取り専用のものは、属性を外さないと削除できません。リンクの属性は、先のものを変えないよう、変更しません。
+            $attributes = [System.IO.File]::GetAttributes($existingPath)
+            if (($attributes -band [System.IO.FileAttributes]::ReadOnly) -ne 0 -and ($attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) {
+                [System.IO.File]::SetAttributes($existingPath, [System.IO.FileAttributes]::Normal)
+            }
+            Remove-FileWithRetry -Path $existingPath
+        } catch {
+            $errorMessage = $_.Exception.GetBaseException().Message
+        }
+    }
+
+    if (Resolve-ExistingPath -Path $Path) {
+        Write-Host "    Error: Failed to remove '$Name': $errorMessage" -ForegroundColor Red
+        return $false
+    }
+    if (-not $Quiet) { Write-Host "    Removed: $Name" }
+    return $true
+}
+
+# パスの一覧のルート ディレクトリのうち、ファイルもリンクも残っていないものを削除します。
+# node_modules のようなルートには、利用者が npm -g で導入したパッケージや、npm link で作ったリンクなど、
+# どのコンポーネントの記録にもないものが残ることがあるため、1 つでもあれば残します。
+function Remove-EmptyRootDirectories {
+    param(
+        [string]$InstallDir,
+        [string[]]$Paths
+    )
+
+    foreach ($rootName in @(Get-ComponentRootDirectories -Paths $Paths)) {
+        $rootPath = Join-Path $InstallDir $rootName
+        if (-not (Test-Path -LiteralPath $rootPath -PathType Container)) { continue }
+        if ((Remove-DirectoryTree -Path $rootPath -OnlyIfEmpty).Success) {
+            Write-Host "    Removed directory: $rootName"
+        }
+    }
+}
+
+# 導入の途中で失敗した部品が置いたファイルを削除します。適用し直すと最初から導入できるようにするためです。
+# 対象は Get-ComponentPlacedFiles の範囲だけです。削除できないファイルがあれば、画面に示し、次の適用で消せるよう記録に残します。
+function Remove-IncompleteComponentFiles {
+    param(
+        [string]$ShortName,
+        [string]$InstallDir,
+        [hashtable]$Manifest
+    )
+
+    try {
+        $files = @(Get-ComponentPlacedFiles -ShortName $ShortName -InstallDir $InstallDir -Manifest $Manifest)
+    } catch {
+        # 範囲が分からないため削除せず、記録をそのまま残します。次に記録を読み込むときに、範囲を求め直します。
+        Write-Host "    Error: フォルダーの中を調べられないため、導入の途中のファイルを残します: $($_.Exception.Message)" -ForegroundColor Red
+        return
+    }
+    $componentData = $Manifest.components[$ShortName]
+    $componentData.files = @()
+    $componentData.Remove("placementDirectory")
+    $componentData.Remove("existingFiles")
+    if ($files.Count -eq 0) { return }
+    Write-Host "  導入の途中のファイルを削除中..."
+    Remove-FontRegistrationsPointingToPath -Path @($files | ForEach-Object { Join-Path $InstallDir $_ })
+    $componentData.files = @($files | Where-Object { -not (Remove-ComponentPath -Path (Join-Path $InstallDir $_) -Name $_ -Quiet) })
+    Remove-EmptyRootDirectories -InstallDir $InstallDir -Paths $files
+}
+
+# インストール成果物を削除します。対象は Get-ComponentRemovalTargets の一覧です。
+# 戻り値: すべて削除できれば $true。1 つでも削除できなければ、その時点で止めて $false を返します。
 function Remove-ComponentInstalledFiles {
     param(
         [string]$ShortName,
@@ -84,130 +296,32 @@ function Remove-ComponentInstalledFiles {
         [string[]]$Files = @()
     )
 
-    # 公式の導入先 (HOME 配下や %LOCALAPPDATA%) へ導入したコンポーネントは、公式のアンインストール手順と同じく、DetectFiles と CleanupPatterns に一致するファイルだけを削除します。
-    # 公式の導入先のディレクトリ (.local など) は他のツールやツール自身のデータと共有するため、ディレクトリ単位の削除は行いません。
-    if (Test-ComponentOfficialRooted -PackageConfig $PackageConfig) {
-        # MSI でインストールしたものは msiexec /x で削除し、製品登録と MSI が追加した PATH も取り除きます。
-        if ([string]$PackageConfig.ExtractStrategy -eq "MsiInstall") {
-            Invoke-MsiProductUninstall -Config $PackageConfig | Out-Null
-        }
-        $rootDir = Get-ComponentRootDirectory -InstallDir $InstallDir -PackageConfig $PackageConfig
-        Remove-ComponentCleanupFiles -ShortName $ShortName -PackageConfig $PackageConfig -InstallDir $rootDir -Manifest $Manifest
-        $detectFiles = if ($PackageConfig.ContainsKey("DetectFiles")) { @($PackageConfig.DetectFiles) } else { @() }
-        foreach ($df in $detectFiles) {
-            $fullPath = Join-Path $rootDir $df
-            if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { continue }
-            try {
-                Remove-Item -LiteralPath $fullPath -Force -ErrorAction Stop
-                Write-Host "    Removed: $fullPath"
-            } catch {
-                Write-Host "    Warning: Failed to remove '$fullPath': $($_.Exception.Message)" -ForegroundColor Yellow
-            }
-        }
-        return
+    # MSI でインストールしたものは msiexec /x で削除し、製品登録と MSI が追加した PATH も取り除きます。
+    if ((Test-ComponentOfficialRooted -PackageConfig $PackageConfig) -and [string]$PackageConfig.ExtractStrategy -eq "MsiInstall") {
+        Invoke-MsiProductUninstall -Config $PackageConfig | Out-Null
     }
 
-    $targetDir = if ($PackageConfig.ContainsKey("TargetDirectory")) { $PackageConfig.TargetDirectory } else { $null }
+    $pathDirs = @(if ($Manifest.components.ContainsKey($ShortName)) { $Manifest.components[$ShortName].pathDirs })
+    $targets = @(Get-ComponentRemovalTargets -ShortName $ShortName -PackageConfig $PackageConfig -InstallDir $InstallDir -Manifest $Manifest -Files $Files -PathDirs $pathDirs)
+    # 変更を始める前にも確かめますが、計画に現れない部品 (参照元がなくなった非表示の依存先) もあるため、消す直前にも確かめます。
+    $link = Get-PathLinks -RootPath $InstallDir -Paths @($targets | ForEach-Object { $_.Path }) | Select-Object -First 1
+    if ($link) {
+        $description = Get-LinkDescription -RootPath $InstallDir -Path $link
+        Write-Host "    Error: 削除するファイルがリンクの先にあります: $($description.Item) (リンクの先: $($description.Target))" -ForegroundColor Red
+        return $false
+    }
+    $rootDir = Get-ComponentRootDirectory -InstallDir $InstallDir -PackageConfig $PackageConfig
+    # 前の適用が途中で止まってファイルがなくなった場合も登録を残さないよう、記録と検出用のファイルのパスも指定します。
+    $knownNames = @($Files) + @(if ($PackageConfig.ContainsKey("DetectFiles")) { $PackageConfig.DetectFiles })
+    Remove-FontRegistrationsPointingToPath -Path (@($targets | ForEach-Object { $_.Path }) +
+        @($knownNames | Where-Object { $_ } | ForEach-Object { Join-Path $rootDir $_ }))
 
-    # マニフェストに記録されない実行時の生成ファイルを先に削除します。
-    Remove-ComponentCleanupFiles -ShortName $ShortName -PackageConfig $PackageConfig -InstallDir $InstallDir -Manifest $Manifest
-
-    $targetDirRemoved = $false
-    if ($targetDir) {
-        # TargetDirectory 設定時: 対象ディレクトリを一括削除します。
-        # テンプレート未解決 (例: "jdk-{0}") 等によりパスが存在しない場合はフォールスルーします。
-        $targetPath = Join-Path $InstallDir $targetDir
-        if (Test-Path $targetPath) {
-            try {
-                Remove-Item -Path $targetPath -Recurse -Force -ErrorAction Stop
-                Write-Host "    Removed: $targetDir"
-                $targetDirRemoved = $true
-            } catch {
-                Write-Host "    Warning: Failed to remove '$targetDir': $($_.Exception.Message)" -ForegroundColor Yellow
-            }
-        }
+    foreach ($target in $targets) {
+        if (-not (Remove-ComponentPath -Path $target.Path -Name $target.Name)) { return $false }
     }
 
-    if (-not $targetDirRemoved) {
-        # 参照整合性の維持およびルートディレクトリ保護のため、他コンポーネントの管理対象ファイルを収集します。
-        $allOtherFiles = Get-OtherComponentFiles -Manifest $Manifest -ShortName $ShortName
-
-        if ($Files.Count -gt 0) {
-            # マニフェストのファイル一覧に基づく削除 (他コンポーネントとの共有判定を含む)
-            foreach ($file in $Files) {
-                if ($allOtherFiles.ContainsKey($file)) {
-                    continue
-                }
-                $fullPath = Join-Path $InstallDir $file
-                if (Test-Path $fullPath) {
-                    try {
-                        $item = Get-Item $fullPath -ErrorAction Stop
-                        if ($item.PSIsContainer) {
-                            Remove-Item -Path $fullPath -Recurse -Force -ErrorAction Stop
-                        } else {
-                            Remove-Item -Path $fullPath -Force -ErrorAction Stop
-                        }
-                        Write-Host "    Removed: $file"
-                    } catch {
-                        Write-Host "    Warning: Failed to remove '$file': $($_.Exception.Message)" -ForegroundColor Yellow
-                    }
-                }
-            }
-        } else {
-            # ファイル一覧が存在しない場合: DetectFiles の定義に基づいて削除対象を特定します。
-            $detectFiles = if ($PackageConfig.ContainsKey("DetectFiles")) { @($PackageConfig.DetectFiles) } else { @() }
-            foreach ($df in $detectFiles) {
-                $fullPath = Join-Path $InstallDir $df
-                if (Test-Path $fullPath) {
-                    try {
-                        $dfItem = Get-Item $fullPath -ErrorAction SilentlyContinue
-                        if ($dfItem -and $dfItem.PSIsContainer) {
-                            Remove-Item -Path $fullPath -Recurse -Force -ErrorAction Stop
-                        } else {
-                            Remove-Item -Path $fullPath -Force -ErrorAction Stop
-                        }
-                        Write-Host "    Removed: $df"
-                    } catch {
-                        Write-Host "    Warning: Failed to remove '$df': $($_.Exception.Message)" -ForegroundColor Yellow
-                    }
-                }
-            }
-        }
-
-        # ファイル削除後、残存したルートディレクトリのうち他コンポーネントから参照されていないものを削除します。
-        # (VersionNormalized テンプレート未解決時や DetectFiles にファイルパスが指定されている場合に対応)
-        $sourcePaths = if ($Files.Count -gt 0) { $Files } else {
-            if ($PackageConfig.ContainsKey("DetectFiles")) { @($PackageConfig.DetectFiles) } else { @() }
-        }
-        $rootDirs = Get-ComponentRootDirectories -Paths $sourcePaths
-        foreach ($rd in $rootDirs) {
-            $rdPath = Join-Path $InstallDir $rd
-            if (Test-Path $rdPath) {
-                $rdItem = Get-Item $rdPath -ErrorAction SilentlyContinue
-                if ($rdItem -and $rdItem.PSIsContainer) {
-                    $hasOtherRefs = ($allOtherFiles.Keys |
-                        Where-Object { $_ -and $_ -match "^$([regex]::Escape($rd))[\\\/]" } |
-                        Measure-Object).Count -gt 0
-                    # マニフェストのファイル一覧で所有関係が記録されている場合は、ファイルが残っていないディレクトリだけを削除します。
-                    # node_modules のようなルートには、利用者が npm -g で導入したパッケージなど、
-                    # どのコンポーネントの記録にもないファイルが残ることがあるためです。
-                    # DetectFiles による削除 (マニフェストを持たないレガシー導入) は所有関係を特定できないため、ディレクトリごと削除します。
-                    if (-not $hasOtherRefs -and $Files.Count -gt 0) {
-                        $hasRemainingFiles = $null -ne (Get-ChildItem -LiteralPath $rdPath -Recurse -File -Force -ErrorAction SilentlyContinue | Select-Object -First 1)
-                        if ($hasRemainingFiles) {
-                            continue
-                        }
-                    }
-                    if (-not $hasOtherRefs) {
-                        try {
-                            Remove-Item -Path $rdPath -Recurse -Force -ErrorAction SilentlyContinue
-                            Write-Host "    Removed directory: $rd"
-                        } catch {
-                            Write-Host "    Warning: Failed to remove directory '$rd': $($_.Exception.Message)" -ForegroundColor Yellow
-                        }
-                    }
-                }
-            }
-        }
+    if (-not (Test-ComponentOfficialRooted -PackageConfig $PackageConfig)) {
+        Remove-EmptyRootDirectories -InstallDir $InstallDir -Paths $Files
     }
+    return $true
 }

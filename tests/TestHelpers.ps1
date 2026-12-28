@@ -41,6 +41,28 @@ function Remove-TestDirectory {
     }
 }
 
+# 値を文字コードの順に並べ、「,」でつなぎます。一覧を比べるときに使います。
+# Sort-Object の並びは PowerShell の版と文化によって変わるため (node.exe と node_modules など)、期待値との比較には使いません。
+function Join-SortedText {
+    param([Parameter(ValueFromPipeline = $true)][string]$Value)
+
+    begin { $values = New-Object 'System.Collections.Generic.List[string]' }
+    process { $values.Add($Value) }
+    end {
+        $values.Sort([StringComparer]::Ordinal)
+        return ($values -join ",")
+    }
+}
+
+# 利用者が作るリンクの代わりに、ディレクトリへのリンクを作ります。Windows では、権限が要らないジャンクションにします。
+function New-TestDirectoryLink {
+    param([string]$Path, [string]$Target)
+
+    New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force | Out-Null
+    $linkType = if ($env:OS -eq "Windows_NT") { "Junction" } else { "SymbolicLink" }
+    New-Item -ItemType $linkType -Path $Path -Value $Target | Out-Null
+}
+
 # テスト用のパッケージ定義ハッシュテーブルを生成します。
 function New-TestPackage {
     param(
@@ -90,7 +112,8 @@ function New-TestManifestEntry {
         [string]$Version = "1.0.0",
         [string]$ArchiveFile = "(test)",
         [string[]]$Files = @(),
-        [string[]]$PathDirs = @()
+        [string[]]$PathDirs = @(),
+        [hashtable]$EnvVars = @{}
     )
 
     return @{
@@ -98,7 +121,105 @@ function New-TestManifestEntry {
         archiveFile = $ArchiveFile
         files = $Files
         pathDirs = $PathDirs
-        envVars = @{}
+        envVars = $EnvVars
         installedAt = "2026-01-01T00:00:00Z"
+    }
+}
+
+# テスト用の ZIP アーカイブを生成します (指定の相対パスに空ファイルを作成して圧縮)。
+function New-TestArchive {
+    param(
+        [string]$Path,
+        [string[]]$Entries
+    )
+
+    $stagingDir = New-TestDirectory
+    try {
+        foreach ($entry in $Entries) {
+            $full = Join-Path $stagingDir $entry
+            $parent = Split-Path $full -Parent
+            if ($parent -and -not (Test-Path $parent)) {
+                New-Item -ItemType Directory -Path $parent -Force | Out-Null
+            }
+            Set-Content -LiteralPath $full -Value $entry -Encoding ASCII
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($stagingDir, $Path)
+    } finally {
+        Remove-TestDirectory -Path $stagingDir
+    }
+}
+
+# 標準出力と標準エラーへ 1 行ずつ書き、環境変数 DEVBIN_TEST_EXIT_CODE の終了コードを返すコマンドを作ります。
+# DEVBIN_TEST_CREATE_FILE があれば、そのファイルを作ります。python.exe の代わりにも使えるよう、-c はソースの展開の結果だけをまね、-m pip download は何もせずに成功します。
+function New-TestConsoleCommand {
+    param([string]$Path)
+
+    if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) {
+        # 同じセッションで何度でも作れるよう、クラス名を毎回変えます。
+        $className = "DevbinTestCommand" + [Guid]::NewGuid().ToString("N")
+        Add-Type -OutputType ConsoleApplication -OutputAssembly $Path -TypeDefinition @"
+public static class $className {
+    public static int Main(string[] args) {
+        if (args.Length > 3 && args[0] == "-c") {
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(args[3], "pip-1", "src"));
+            return 0;
+        }
+        if (args.Length > 2 && args[2] == "download") { return 0; }
+        System.Console.WriteLine("stdout line");
+        System.Console.Error.WriteLine("stderr line");
+        string file = System.Environment.GetEnvironmentVariable("DEVBIN_TEST_CREATE_FILE");
+        if (!string.IsNullOrEmpty(file)) { System.IO.File.WriteAllText(file, "x"); }
+        return int.Parse(System.Environment.GetEnvironmentVariable("DEVBIN_TEST_EXIT_CODE"));
+    }
+}
+"@
+    } else {
+        $lines = @(
+            '#!/bin/sh'
+            'if [ "$1" = -c ]; then mkdir -p "$4/pip-1/src"; exit 0; fi'
+            'if [ "$3" = download ]; then exit 0; fi'
+            'echo "stdout line"; echo "stderr line" >&2'
+            'if [ -n "$DEVBIN_TEST_CREATE_FILE" ]; then echo x > "$DEVBIN_TEST_CREATE_FILE"; fi'
+            'exit $DEVBIN_TEST_EXIT_CODE'
+        )
+        [System.IO.File]::WriteAllText($Path, ($lines -join "`n") + "`n")
+        & chmod +x $Path
+    }
+}
+
+# powershell.exe がない環境では、実行中の PowerShell で代えます。戻り値: 代えた場合 $true
+function Enable-TestPowerShellCommand {
+    if (Get-Command powershell.exe -ErrorAction SilentlyContinue) { return $false }
+    $global:DevbinTestHostPath = (Get-Process -Id $PID).Path
+    function global:powershell.exe { & $global:DevbinTestHostPath -NoProfile @args }
+    return $true
+}
+
+function Disable-TestPowerShellCommand {
+    Remove-Item -Path Function:\powershell.exe -ErrorAction SilentlyContinue
+    Remove-Variable -Name DevbinTestHostPath -Scope Global -ErrorAction SilentlyContinue
+}
+
+# 画面の状態を作り、操作計画の作成と適用、画面の更新までを、画面の操作と同じ順に行います。
+function Invoke-TestMenuApply {
+    param([hashtable]$State)
+    $global:DevbinTestState = $State
+    return InModuleScope Devbin {
+        $state = $global:DevbinTestState
+        $plan = New-ComponentChangePlan -Packages $state.Packages -Items $state.Items -Checked $state.Checked -Reinstall $state.Reinstall `
+            -Statuses $state.Statuses -Manifest $state.Manifest -InstallDir $state.InstallDir -PackagesDir $state.PackagesDir -DisableReasons $state.DisableReasons
+        $outcome = Invoke-ComponentChangePlan -Plan $plan -Packages $state.Packages -InstallDir $state.InstallDir -ScriptDir $state.ScriptDir -Manifest $state.Manifest
+        Update-MenuStatuses -State $state -Plan $plan -Outcome $outcome
+        $outcome
+    }
+}
+
+function New-TestMenuState {
+    param([hashtable]$Fixture)
+    $global:DevbinTestFixture = $Fixture
+    return InModuleScope Devbin {
+        $fixture = $global:DevbinTestFixture
+        Initialize-MenuState -Packages $fixture.Packages -Manifest $fixture.Manifest -InstallDir $fixture.InstallDir -ScriptDir (Join-Path $fixture.InstallDir "subscripts")
     }
 }

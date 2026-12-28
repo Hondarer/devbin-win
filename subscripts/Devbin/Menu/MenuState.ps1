@@ -73,6 +73,18 @@ function Get-MenuDisableReason {
     return [string](Get-MenuFlag -Map $State.DisableReasons -ItemOrName $ItemOrName -Default "")
 }
 
+# 選択を切り替えられない項目かを判定します。
+# 導入済みの項目は、オフラインで配布物がない (Unavailable) 場合も、「今のまま」や「選択なし」を選べるよう切り替えられます。
+function Test-MenuItemLocked {
+    param(
+        [bool]$IsDisabled,
+        [string]$DisableReason,
+        [string]$Status
+    )
+
+    return ($IsDisabled -and ($Status -eq "NotInstalled" -or $DisableReason -ne "Unavailable"))
+}
+
 # hashtable[$null] 参照による実行時エラーを防ぐため、キーの有効性を確認した上で値を取得します。
 function Get-MenuFlag {
     param(
@@ -229,15 +241,20 @@ function Set-MenuSelectionState {
         [string]$Status,
         [bool]$IsDisabled,
         [bool]$HasAnyInstalled,
-        [bool]$IsDefaultChecked
+        [bool]$IsDefaultChecked,
+        [bool]$ReplacesRetired = $false
     )
 
     if ($HasAnyInstalled) {
         $Checked[$ShortName] = ($Status -eq "Installed" -or $Status -eq "Broken" -or $Status -eq "Legacy" -or $Status -eq "Updateable")
-        $Reinstall[$ShortName] = ($Status -eq "Updateable")
+        $Reinstall[$ShortName] = ($Status -eq "Updateable" -or $Status -eq "Broken")
     } else {
         $Checked[$ShortName] = $IsDefaultChecked -and -not $IsDisabled
         $Reinstall[$ShortName] = $false
+    }
+
+    if ($ReplacesRetired) {
+        $Checked[$ShortName] = $true
     }
 
     if ($IsDisabled -and $Status -eq "NotInstalled") {
@@ -319,6 +336,57 @@ function Get-DevbinSystemDirectory {
     return [Environment]::SystemDirectory
 }
 
+# 全コンポーネント (表示しない部品を含む) の状態を判定し、ShortName をキーとするハッシュテーブルで返します。
+# 廃止した部品のファイルは、適用の最初に削除するため、ないものとして判定します。
+function Get-MenuComponentStatuses {
+    param(
+        [array]$Packages,
+        [hashtable]$Manifest,
+        [string]$InstallDir,
+        [string]$PackagesDir
+    )
+
+    $retiredPaths = Get-RetiredComponentPaths -Manifest $Manifest -Packages $Packages
+    $statuses = @{}
+    foreach ($package in $Packages) {
+        $statuses[[string]$package.ShortName] = Get-ComponentStatus `
+            -Manifest $Manifest `
+            -InstallDir $InstallDir `
+            -PackageConfig $package `
+            -PackagesDir $PackagesDir `
+            -RetiredPaths $retiredPaths
+    }
+    return $statuses
+}
+
+# 廃止した部品を置き換える項目かを判定します。
+# 廃止した部品のファイルを除くと未導入になる項目が該当します。更新で失われないよう、初期状態で選択します。
+function Test-MenuItemReplacesRetired {
+    param(
+        [hashtable]$PackageConfig,
+        [string]$Status,
+        [hashtable]$Manifest,
+        [string]$InstallDir,
+        [string]$PackagesDir
+    )
+
+    if ($Status -ne "NotInstalled") { return $false }
+    return ((Get-ComponentStatus -Manifest $Manifest -InstallDir $InstallDir -PackageConfig $PackageConfig -PackagesDir $PackagesDir) -ne "NotInstalled")
+}
+
+# 表示しない依存部品の変更に必要な配布物がオフラインでない場合に、それを使う項目で「更新」を選びます。
+# 項目自体が古くない場合も、そのまま適用すると止まることと、「今のまま」に切り替えられることを示すためです。
+function Set-MenuHiddenSourceMissing {
+    param([hashtable]$State)
+
+    if (-not $State.OfflineMode) { return }
+    $shortNames = @(Get-HiddenSourceMissingUsers -Packages $State.Packages -Items @(Get-MenuItemList -State $State) -Checked $State.Checked `
+        -Statuses $State.Statuses -Manifest $State.Manifest -InstallDir $State.InstallDir -PackagesDir $State.PackagesDir)
+    foreach ($shortName in $shortNames) {
+        if ($State.Statuses[$shortName] -ne "NotInstalled") { $State.Reinstall[$shortName] = $true }
+    }
+}
+
 # メニュー状態ハッシュテーブルを初期化します。
 function Initialize-MenuState {
     param(
@@ -329,17 +397,19 @@ function Initialize-MenuState {
     )
 
     $items = @(Get-MenuItems -Packages $Packages)
-    $statuses = @{}
     $checked = @{}
     $anyInstalled = $false
     $packagesDir = Join-Path (Split-Path -Parent $ScriptDir) "packages"
 
+    $statuses = Get-MenuComponentStatuses -Packages $Packages -Manifest $Manifest -InstallDir $InstallDir -PackagesDir $packagesDir
     foreach ($item in $items) {
-        $status = Get-ComponentStatus -Manifest $Manifest -InstallDir $InstallDir -PackageConfig $item -PackagesDir $packagesDir
-        $statuses[$item.ShortName] = $status
-        if ($status -ne "NotInstalled") {
+        if ($statuses[$item.ShortName] -ne "NotInstalled") {
             $anyInstalled = $true
         }
+    }
+    # 廃止した部品だけが残る環境も、初回導入ではなく更新として扱います。
+    if (@(Get-RetiredComponentNames -Manifest $Manifest -Packages $Packages).Count -gt 0) {
+        $anyInstalled = $true
     }
 
     # 無効化 (Disabled) 判定: DisableIfCommand 指定のコマンドが devbin-win 外部に存在する場合に非活性化します。
@@ -477,7 +547,8 @@ function Initialize-MenuState {
             -Status $status `
             -IsDisabled $disabled[$item.ShortName] `
             -HasAnyInstalled $anyInstalled `
-            -IsDefaultChecked $isDefaultChecked
+            -IsDefaultChecked $isDefaultChecked `
+            -ReplacesRetired (Test-MenuItemReplacesRetired -PackageConfig $item -Status $status -Manifest $Manifest -InstallDir $InstallDir -PackagesDir $packagesDir)
     }
 
     $state = @{
@@ -500,6 +571,7 @@ function Initialize-MenuState {
         ViewportTop    = 0
         ViewportSize   = $items.Count  # Render-Menu 実行時に確定
     }
+    Set-MenuHiddenSourceMissing -State $state
     Update-MenuVersions -State $state
     return $state
 }
@@ -508,18 +580,24 @@ function Initialize-MenuState {
 function Update-MenuStatuses {
     param(
         [hashtable]$State,
-        [PSCustomObject]$Plan
+        [PSCustomObject]$Plan,
+        [PSCustomObject]$Outcome = $null
     )
 
-    foreach ($item in @(Get-MenuItemList -State $State)) {
-        $shortName = [string]$item.ShortName
-        if ([string]::IsNullOrWhiteSpace($shortName)) { continue }
-        $State.Statuses[$shortName] = Get-ComponentStatus `
-            -Manifest $State.Manifest `
-            -InstallDir $State.InstallDir `
-            -PackageConfig $item `
-            -PackagesDir $State.PackagesDir
-    }
+    # 変更を始めずに終わった場合は、利用者の選択をそのまま残します。
+    if ($Outcome -and $Outcome.NotStarted) { return }
+
+    # 「今のまま」を選んだ項目 (適用の後も「今のまま」を選んだ状態にします)
+    $previousStatuses = $State.Statuses
+    $keptAsIs = @(Get-MenuItemList -State $State | ForEach-Object { [string]$_.ShortName } | Where-Object {
+        $State.Checked[$_] -and -not $State.Reinstall[$_] -and $previousStatuses[$_] -ne "NotInstalled"
+    })
+
+    $State.Statuses = Get-MenuComponentStatuses `
+        -Packages $State.Packages `
+        -Manifest $State.Manifest `
+        -InstallDir $State.InstallDir `
+        -PackagesDir $State.PackagesDir
 
     foreach ($item in @(Get-MenuItemList -State $State)) {
         $shortName = [string]$item.ShortName
@@ -531,16 +609,37 @@ function Update-MenuStatuses {
             -Status $State.Statuses[$shortName] `
             -IsDisabled (Get-MenuFlag -Map $State.Disabled -ItemOrName $shortName) `
             -HasAnyInstalled $true `
-            -IsDefaultChecked $false
+            -IsDefaultChecked $false `
+            -ReplacesRetired (Test-MenuItemReplacesRetired -PackageConfig $item -Status $State.Statuses[$shortName] -Manifest $State.Manifest -InstallDir $State.InstallDir -PackagesDir $State.PackagesDir)
+    }
+
+    Set-MenuHiddenSourceMissing -State $State
+    foreach ($shortName in $keptAsIs) {
+        # 今回の適用で壊れた項目は、入れ直しを選んだ状態にします。
+        if ($State.Statuses[$shortName] -eq "Broken" -and $previousStatuses[$shortName] -ne "Broken") { continue }
+        $State.Reinstall[$shortName] = $false
     }
 
     Update-MenuVersions -State $State
 
-    # アンインストール対象として処理された項目は、操作結果にかかわらず選択を解除します。
-    # (ファイル残存によりレガシー状態として検出された場合でも、アンインストール意図を優先)
-    foreach ($entry in @($Plan.Uninstall)) {
+    # アンインストールまたは登録の解除の対象として処理された項目は、操作結果にかかわらず選択を解除します。
+    # 途中で止まり「壊れている」と判定された場合も、アンインストールの続きを行えるようにします。
+    foreach ($entry in @(@($Plan.Uninstall) + @($Plan.Forget) | Where-Object { $_ })) {
         $shortName = [string]$entry.ShortName
-        if ([string]::IsNullOrWhiteSpace($shortName)) { continue }
+        if (-not $State.Checked.ContainsKey($shortName)) { continue }
         $State.Checked[$shortName] = $false
+        $State.Reinstall[$shortName] = $false
+    }
+
+    # 途中で中止した場合と、一部の部品の導入に失敗した場合は、適用し直すと続きから進むよう、終わっていない操作の選択を残します。
+    # 途中で止まった部品は「壊れている」と判定されるため、ここまでの処理で再インストールが選ばれています。
+    if ($Outcome) {
+        $completedNames = @($Outcome.Results | Where-Object { @("Installed", "Reinstalled") -contains $_.Status } | ForEach-Object { $_.ShortName })
+        foreach ($entry in @(@($Plan.Install) + @($Plan.Reinstall) | Where-Object { $_ -and $completedNames -notcontains $_.ShortName })) {
+            $shortName = [string]$entry.ShortName
+            if (-not $State.Checked.ContainsKey($shortName)) { continue }
+            $State.Checked[$shortName] = $true
+            if ($entry.Action -eq "Reinstall") { $State.Reinstall[$shortName] = $true }
+        }
     }
 }
