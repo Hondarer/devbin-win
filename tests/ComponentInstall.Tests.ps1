@@ -1154,7 +1154,7 @@ Describe "導入処理の分割" {
         $installDir = Join-Path $subscriptsDir "Devbin\Install"
         $files = Get-ChildItem $installDir -Filter "*.ps1" | ForEach-Object { $_.Name } | Join-SortedText
 
-        $files | Should Be "ComponentChangePlan.ps1,ComponentEnvironment.ps1,ComponentFileRemoval.ps1,ComponentInstall.ps1,ComponentPath.ps1,ComponentSource.ps1,ComponentUninstall.ps1,LifecycleScript.ps1"
+        $files | Should Be "CiInstall.ps1,ComponentChangePlan.ps1,ComponentEnvironment.ps1,ComponentFileRemoval.ps1,ComponentInstall.ps1,ComponentPath.ps1,ComponentSource.ps1,ComponentUninstall.ps1,LifecycleScript.ps1"
     }
 
     It "環境変数の値の計算が一箇所にまとまっている" {
@@ -1484,4 +1484,67 @@ Describe "npm -g との相互運用" {
             }
         }
     }
+}
+
+Describe "-SkipRegistration" {
+
+    # ユーザーの設定を変える関数の呼び出しを記録し、実際には何も変えません。
+    function Register-TestRegistrationMocks {
+        $global:DevbinTestCalls = New-Object System.Collections.ArrayList
+        Mock Initialize-DevbinComponentStorage -ModuleName Devbin { [void]$global:DevbinTestCalls.Add("storage"); return @("APP_DATA") }
+        Mock Sync-EnvironmentVariables -ModuleName Devbin { }
+        Mock Set-ComponentEnvVars -ModuleName Devbin { [void]$global:DevbinTestCalls.Add("env") }
+        Mock Sync-ComponentManagerPath -ModuleName Devbin { [void]$global:DevbinTestCalls.Add("path") }
+        Mock Set-DevbinUserEnvironmentValue -ModuleName Devbin { [void]$global:DevbinTestCalls.Add("user") }
+    }
+
+    # app を計画から導入し、続けて再インストールします。戻り値: 導入と再インストールで呼ばれた関数、ファイル、記録
+    function Invoke-TestRegistration {
+        param([bool]$SkipRegistration)
+
+        $root = New-TestDirectory
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $root "subscripts"), (Join-Path $root "packages") -Force | Out-Null
+            New-TestArchive -Path (Join-Path $root "packages\app-1.0.0.zip") -Entries @("app.exe")
+            $installDir = Join-Path $root "bin"
+            $manifest = New-TestManifest
+            $arguments = @{
+                Packages   = @(New-TestPackage -ShortName "app" -PathDirs @("app") -DetectFiles @("app\app.exe") -Extra @{
+                    ExtractStrategy = "TargetDirectory"; TargetDirectory = "app"; EnvVars = @{ APP_HOME = "app" }
+                })
+                InstallDir = $installDir
+                ScriptDir  = (Join-Path $root "subscripts")
+                Manifest   = $manifest
+            }
+            # 指定しない呼び出しは、引数を渡さない形で確かめます。
+            if ($SkipRegistration) { $arguments.SkipRegistration = $true }
+
+            $states = foreach ($action in @("Install", "Reinstall")) {
+                $global:DevbinTestCalls.Clear()
+                $entry = [PSCustomObject]@{ Action = $action; ShortName = "app"; Name = "app"; IsLegacy = $false; KeepNames = @(); ReplacesRetired = $false; IsBroken = $false }
+                $plan = [PSCustomObject]@{ Success = $true; Errors = @(); Retire = @(); Install = @(); Reinstall = @(); Uninstall = @(); Forget = @(); IsEmpty = $false }
+                $plan.$action = @($entry)
+                $outcome = Invoke-ComponentChangePlan -Plan $plan @arguments
+                $saved = (Read-Manifest -InstallDir $installDir).components["app"]
+                "${action}:$($outcome.Success):$($global:DevbinTestCalls -join '+')"
+                "file=$(Test-Path (Join-Path $installDir 'app\app.exe')),version=$($saved.version),env=$(@($saved.envVars.Keys) -join '+'),inProgress=$([bool]$saved.inProgress)"
+            }
+            return ($states -join "|")
+        } finally {
+            Remove-TestDirectory -Path $root
+        }
+    }
+
+    Register-TestRegistrationMocks
+    $record = "file=True,version=1.0.0,env=APP_HOME,inProgress=False"
+
+    It "指定した場合は、ユーザーの環境変数、PATH、データの保存先を設定せず、ファイルと記録は残す" {
+        Invoke-TestRegistration -SkipRegistration $true | Should Be "Install:True:|$record|Reinstall:True:|$record"
+    }
+
+    It "指定しない場合は、これまでと同じく設定する" {
+        Invoke-TestRegistration -SkipRegistration $false | Should Be "Install:True:storage+env+path|$record|Reinstall:True:path+storage+env+path|$record"
+    }
+
+    Remove-Variable -Name DevbinTestCalls -Scope Global -ErrorAction SilentlyContinue
 }

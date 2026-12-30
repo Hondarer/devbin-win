@@ -571,6 +571,8 @@ Describe "パッケージ定義のすべての部品の、置いたファイル�
     Mock Invoke-PackageLifecycleScripts -ModuleName Devbin { }
     Mock Unblock-ArchiveFile -ModuleName Devbin { }
     Mock Resolve-ComponentSource -ModuleName Devbin { return [PSCustomObject]@{ Success = $true; ArchiveFile = $global:DevbinTestArchive } }
+    # 配布物は空のファイルで代えるため、定義の Sha256 とは一致しません。
+    Mock Get-PackageArchiveMismatch -ModuleName Devbin { return $null }
     # アーカイブの中身: 検出用のファイル (改名の前の名前) と、サブフォルダーのファイル。FilePattern に合わないファイルも含めます。
     $global:DevbinTestNewImage = {
         param([string]$Directory)

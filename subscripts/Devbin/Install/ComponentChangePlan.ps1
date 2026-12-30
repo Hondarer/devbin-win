@@ -36,7 +36,9 @@ function New-ComponentChangeResult {
         [string]$Status,
         [string]$ShortName,
         [string]$Message = "",
-        [string[]]$Warnings = @()
+        [string[]]$Warnings = @(),
+        # 配布物を使えないことによる失敗の理由 (New-PackageSourceFailure のオブジェクト)
+        [PSCustomObject]$SourceFailure = $null
     )
 
     return [PSCustomObject]@{
@@ -44,6 +46,7 @@ function New-ComponentChangeResult {
         ShortName = $ShortName
         Message   = $Message
         Warnings  = @($Warnings)
+        SourceFailure = $SourceFailure
     }
 }
 
@@ -650,13 +653,15 @@ function Get-ChangePlanFilesInUse {
 # 依存先の処理が失敗した場合、そのコンポーネントを必要とする後続処理はスキップします。
 # マニフェストは各操作の完了ごとに保存し、保存に失敗した時点で処理を中断します。
 # バッチ全体の自動ロールバックは行わず、完了済みの操作と失敗箇所を結果として返します。
+# SkipRegistration を指定すると、インストールと再インストールで、ユーザーの環境変数、PATH、データの保存先を設定しません (Install-Component を参照)。
 function Invoke-ComponentChangePlan {
     param(
         [PSCustomObject]$Plan,
         [array]$Packages,
         [string]$InstallDir,
         [string]$ScriptDir,
-        [hashtable]$Manifest
+        [hashtable]$Manifest,
+        [switch]$SkipRegistration
     )
 
     $results = @()
@@ -754,7 +759,7 @@ function Invoke-ComponentChangePlan {
         $updateOutcome = @{}
         if ($entry.Action -eq "Reinstall") {
             $succeeded = Update-Component -ShortName $entry.ShortName -Packages $Packages `
-                -InstallDir $InstallDir -ScriptDir $ScriptDir -Manifest $Manifest -Outcome $updateOutcome
+                -InstallDir $InstallDir -ScriptDir $ScriptDir -Manifest $Manifest -SkipRegistration:$SkipRegistration -Outcome $updateOutcome
         } else {
             $succeeded = Install-Component `
                 -ShortName $entry.ShortName `
@@ -763,6 +768,7 @@ function Invoke-ComponentChangePlan {
                 -ScriptDir $ScriptDir `
                 -Manifest $Manifest `
                 -SkipDeps `
+                -SkipRegistration:$SkipRegistration `
                 -Outcome $updateOutcome
         }
 
@@ -785,7 +791,8 @@ function Invoke-ComponentChangePlan {
         } else {
             $failed[$entry.ShortName] = $true
             $results += New-ComponentChangeResult -Status "Failed" -ShortName $entry.ShortName `
-                -Message $(if ($updateOutcome.FailureMessage) { $updateOutcome.FailureMessage } else { "インストールに失敗しました" })
+                -Message $(if ($updateOutcome.FailureMessage) { $updateOutcome.FailureMessage } else { "インストールに失敗しました" }) `
+                -SourceFailure $updateOutcome.SourceFailure
         }
     }
 
@@ -848,7 +855,7 @@ function Invoke-ComponentChangePlan {
             $results += New-ComponentChangeResult -Status "Forgotten" -ShortName $entry.ShortName -Message "登録を解除しました (ファイルは変更していません)"
         }
         # 登録を解除した項目の PATH を管理対象から外します。
-        Sync-ComponentManagerPath -InstallDir $InstallDir -Packages $Packages -Manifest $Manifest
+        if (-not $SkipRegistration) { Sync-ComponentManagerPath -InstallDir $InstallDir -Packages $Packages -Manifest $Manifest }
     }
 
     $succeededAll = ($aborted -eq $false) -and (@($results | Where-Object { $_.Status -eq "Failed" -or $_.Status -eq "Skipped" }).Count -eq 0)

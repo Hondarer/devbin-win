@@ -23,7 +23,8 @@ function Invoke-ExtractStrategy {
 
         [string]$TempDir = "",
 
-        # 呼び出し元へ、画面に示す失敗の理由を返します (FailureMessage)。展開した後の処理の失敗だけに設定します。
+        # 呼び出し元へ、画面に示す失敗の理由を返します (FailureMessage)。展開した後の処理の失敗と、SHA-256 の不一致に設定します。
+        # SHA-256 の不一致では、定義の値と実際の値も返します (SourceFailure)。
         [hashtable]$Outcome = @{}
     )
 
@@ -42,6 +43,14 @@ function Invoke-ExtractStrategy {
     $targetPath = $null
 
     try {
+        # 準備の後にファイルが変わった場合に備え、展開や実行の直前にも、定義の SHA-256 と照合します。
+        $mismatch = Get-PackageArchiveMismatch -PackageConfig $PackageConfig -ArchiveFile $ArchiveFile
+        if ($mismatch) {
+            $Outcome.SourceFailure = $mismatch
+            $Outcome.FailureMessage = "$(Split-Path $ArchiveFile -Leaf) の $($mismatch.Message)"
+            throw $Outcome.FailureMessage
+        }
+
         switch ($strategy) {
             "Standard" {
                 Invoke-StandardExtract -ArchiveFile $ArchiveFile -BinDir $BinDir -TempDir $TempDir | Out-Null

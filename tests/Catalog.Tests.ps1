@@ -17,6 +17,13 @@ Describe "packages.psd1" {
         $packages.Count | Should BeGreaterThan 0
     }
 
+    It "DownloadUrl を持つ道具のうち、Sha256 がないのは PsTools だけである" {
+        $withoutSha256 = @($packages | Where-Object { $_.DownloadUrl -and -not $_.ContainsKey("Sha256") } | ForEach-Object { $_.ShortName })
+        ($withoutSha256 -join ", ") | Should Be "pstools"
+        $exempt = @($packages | Where-Object { $_.ContainsKey("Sha256Exempt") } | ForEach-Object { $_.ShortName })
+        ($exempt -join ", ") | Should Be "pstools"
+    }
+
     It "必須プロパティがすべてのパッケージに揃っている" {
         $required = @("Name", "ShortName", "Version", "ArchivePattern", "ExtractStrategy", "DependsOn", "PathDirs", "EnvVars", "DetectFiles")
         $missing = @()
@@ -300,6 +307,7 @@ Describe "packages.psd1" {
         $perl.PathPosition | Should Be "Append"
         @($perl.EnvVars.Keys).Count | Should Be 0
         ($perl.DetectFiles -join ",") | Should Be "strawberry-perl\perl\bin\strawberry-perl.exe"
+        ($perl.ArchiveIncludePaths -join ",") | Should Be "perl/bin,perl/lib,licenses,win32,README.txt,DISTRIBUTIONS.txt"
         ("strawberry-perl-5.42.3.2-64bit-portable.zip" -match $perl.ArchivePattern) | Should Be $true
         ("strawberry-perl-5.42.3.2-64bit.msi" -match $perl.ArchivePattern) | Should Be $false
         ("strawberry-perl-5.42.3.2-64bit-PDL.zip" -match $perl.ArchivePattern) | Should Be $false
@@ -356,5 +364,36 @@ Describe "packages.psd1" {
         ("pip-26.2.1.tar.gz" -match $getPip.ArchivePattern) | Should Be $true
         ("pip-26.1.1.tar.gz" -match $getPip.ArchivePattern) | Should Be $true
         ("python-3.14.7-embed-amd64.zip" -match $getPip.ArchivePattern) | Should Be $false
+    }
+}
+
+Describe "Sha256 と Sha256Exempt の検査" {
+
+    $sha256 = "0123456789abcdef" * 4
+    $url = "https://example.invalid/tool.zip"
+
+    foreach ($case in @(
+        @{ Name = "Sha256 がある"; Extra = @{ DownloadUrl = $url; Sha256 = $sha256 }; Error = "" },
+        @{ Name = "Sha256 が大文字である"; Extra = @{ DownloadUrl = $url; Sha256 = $sha256.ToUpperInvariant() }; Error = "" },
+        @{ Name = "Sha256Exempt に理由がある"; Extra = @{ DownloadUrl = $url; Sha256Exempt = "理由" }; Error = "" },
+        @{ Name = "DownloadUrl がない"; Extra = @{}; Error = "" },
+        @{ Name = "DownloadUrl だけがある"; Extra = @{ DownloadUrl = $url }; Error = "Sha256 がありません: tool" },
+        @{ Name = "両方がある"; Extra = @{ DownloadUrl = $url; Sha256 = $sha256; Sha256Exempt = "理由" }; Error = "両方が指定されています: tool" },
+        @{ Name = "63 桁である"; Extra = @{ DownloadUrl = $url; Sha256 = $sha256.Substring(1) }; Error = "16 進数ではありません: tool" },
+        @{ Name = "65 桁である"; Extra = @{ DownloadUrl = $url; Sha256 = "${sha256}0" }; Error = "16 進数ではありません: tool" },
+        @{ Name = "16 進数でない文字がある"; Extra = @{ DownloadUrl = $url; Sha256 = "g" + $sha256.Substring(1) }; Error = "16 進数ではありません: tool" },
+        @{ Name = "末尾に改行がある"; Extra = @{ DownloadUrl = $url; Sha256 = "$sha256`n" }; Error = "16 進数ではありません: tool" },
+        @{ Name = "Sha256 が空である"; Extra = @{ DownloadUrl = $url; Sha256 = "" }; Error = "16 進数ではありません: tool" },
+        @{ Name = "Sha256Exempt の理由が空である"; Extra = @{ DownloadUrl = $url; Sha256Exempt = " " }; Error = "理由が空です: tool" }
+    )) {
+        It "$($case.Name)場合は、$(if ($case.Error) { "エラーにする" } else { "受け付ける" })" {
+            $errors = @(Test-PackageCatalog -Packages @(New-TestPackage -ShortName "tool" -Extra $case.Extra))
+            if ($case.Error) {
+                $errors.Count | Should Be 1
+                $errors[0].Contains($case.Error) | Should Be $true
+            } else {
+                $errors.Count | Should Be 0
+            }
+        }
     }
 }

@@ -46,6 +46,7 @@ function Get-ArchiveDownloadTargets {
             Url      = [string]$package.DownloadUrl
             FileName = Get-PackageDownloadFileName -Package $package
             Headers  = if ($package.ContainsKey("DownloadHeaders")) { $package.DownloadHeaders } else { @{} }
+            Sha256   = [string]$package.Sha256
         }
     }
     return @($targets)
@@ -100,7 +101,8 @@ function Remove-OldPackageFiles {
 
 # アーカイブパッケージのダウンロードを実行
 # ダウンロード成功時のみ旧世代ファイルを削除 (失敗時は既存資材を保持)
-# 戻り値: Success / SuccessCount / TotalCount / FailedShortNames を持つ結果オブジェクト
+# 戻り値: Success / SuccessCount / TotalCount / FailedShortNames / Failures を持つ結果オブジェクト
+#   Failures : 失敗した部品ごとの理由 (New-PackageSourceFailure のオブジェクト)
 function Invoke-ArchiveDownload {
     param(
         [array]$Targets,
@@ -110,15 +112,21 @@ function Invoke-ArchiveDownload {
 
     $successCount = 0
     $failedShortNames = @()
+    $failures = @()
 
     foreach ($target in $Targets) {
         $outputPath = Join-Path $PackagesDir $target.FileName
 
-        if (Save-DownloadedFile -Url $target.Url -OutputPath $outputPath -Headers $target.Headers -Force:$Force) {
+        $outcome = @{}
+        if (Save-DownloadedFile -Url $target.Url -OutputPath $outputPath -Headers $target.Headers -Force:$Force -Sha256 $target.Sha256 -Outcome $outcome) {
             $successCount++
             Remove-OldPackageFiles -Package $target.Package -CurrentFileName $target.FileName -PackagesDir $PackagesDir
         } else {
             $failedShortNames += [string]$target.Package.ShortName
+            if ($outcome.Failure) {
+                $outcome.Failure.ShortName = [string]$target.Package.ShortName
+                $failures += $outcome.Failure
+            }
         }
 
         Start-Sleep -Milliseconds 500
@@ -130,5 +138,6 @@ function Invoke-ArchiveDownload {
         SuccessCount     = $successCount
         TotalCount       = $total
         FailedShortNames = @($failedShortNames)
+        Failures         = @($failures)
     }
 }

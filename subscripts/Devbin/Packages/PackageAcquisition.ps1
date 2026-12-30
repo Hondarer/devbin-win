@@ -35,8 +35,21 @@ function Test-ShouldAcquirePipWheels {
     return $false
 }
 
+# パッケージ定義から、ShortNames に含まれない pip の部品を除外
+# wheel の保存先は 1 つで、取得のたびに一式を置き換えます。Invoke-PackageAcquisition へ渡す一覧をこの関数で絞ると、
+# 導入する部品の wheel だけを、互いに消し合わずに取得できます。CI の導入で使います。
+function Select-PackagesForPipAcquisition {
+    param(
+        [array]$Packages,
+        [string[]]$ShortNames = @()
+    )
+
+    return @($Packages | Where-Object { [string]$_.ExtractStrategy -ne "PipInstall" -or $ShortNames -contains [string]$_.ShortName })
+}
+
 # パッケージ資材の取得処理を実行 (アーカイブ、VSBT、npm キャッシュ、pip wheel)
-# 戻り値: Success / Messages / FailedShortNames を持つ結果オブジェクト
+# 戻り値: Success / Messages / FailedShortNames / Failures を持つ結果オブジェクト
+#   Failures : アーカイブを取得できなかった部品ごとの理由 (New-PackageSourceFailure のオブジェクト)
 function Invoke-PackageAcquisition {
     param(
         [array]$Packages,
@@ -48,6 +61,7 @@ function Invoke-PackageAcquisition {
 
     $messages = @()
     $failedShortNames = @()
+    $failures = @()
     $success = $true
 
     if ($Context -and (Test-DevbinOfflineMode -PackagesDir $Context.PackagesDir) -and -not $AllowOfflineAcquisition) {
@@ -55,6 +69,7 @@ function Invoke-PackageAcquisition {
             Success          = $false
             Messages         = @("packages\OFFLINE があるため、パッケージの取得はしません")
             FailedShortNames = @()
+            Failures         = @()
         }
     }
 
@@ -65,6 +80,7 @@ function Invoke-PackageAcquisition {
             Success          = $false
             Messages         = @($_.Exception.Message)
             FailedShortNames = @()
+            Failures         = @()
         }
     }
 
@@ -84,6 +100,7 @@ function Invoke-PackageAcquisition {
             Success          = $false
             Messages         = @("取得対象が見つかりません")
             FailedShortNames = @()
+            Failures         = @()
         }
     }
 
@@ -130,6 +147,7 @@ function Invoke-PackageAcquisition {
         } else {
             $success = $false
             $failedShortNames += $archiveResult.FailedShortNames
+            $failures += @($archiveResult.Failures | Where-Object { $_ })
             $messages += "アーカイブの取得に失敗しました: $($archiveResult.FailedShortNames -join ', ')"
             Write-Host ""
             Write-Host "$($archiveResult.TotalCount - $archiveResult.SuccessCount) file(s) failed to download." -ForegroundColor Yellow
@@ -156,6 +174,7 @@ function Invoke-PackageAcquisition {
 
     # pip wheel キャッシュのダウンロード
     # 共有キャッシュを現行カタログ一式へ置き換えるため、対象が一部でもカタログ全体の PipInstall を取得する
+    # 一部だけでよい場合は、呼び出し元が Select-PackagesForPipAcquisition で Packages を絞る
     if (Test-ShouldAcquirePipWheels -TargetPackages $targetPackages -RequestedShortNames $ShortNames) {
         Write-Host ""
         Write-Host "=== Pip Wheel Download ===" -ForegroundColor Cyan
@@ -195,5 +214,6 @@ function Invoke-PackageAcquisition {
         Success          = $success
         Messages         = @($messages)
         FailedShortNames = @($failedShortNames | Select-Object -Unique)
+        Failures         = @($failures)
     }
 }

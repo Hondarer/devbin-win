@@ -1,0 +1,22 @@
+name: Install devbin-win tools
+description: devbin-win の定義に従って、指定した道具を GitHub Actions の Windows のランナーに導入する。
+inputs:
+  tools:
+    description: 道具の短い名前 (packages.psd1 の ShortName)。空白または改行で区切る。
+    required: true
+  github-token:
+    description: GitHub の API から配布物を取得するときに使うトークン。
+    required: false
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Install tools
+      shell: powershell
+      env:
+        DEVBIN_ACTION_PATH: ${{ github.action_path }}
+        DEVBIN_CI_TOOLS: ${{ inputs.tools }}
+        DEVBIN_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        & "$env:DEVBIN_ACTION_PATH\subscripts\Install-CiTools.ps1" -Tools $env:DEVBIN_CI_TOOLS
+        exit $LASTEXITCODE

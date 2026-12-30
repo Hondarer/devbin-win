@@ -36,27 +36,65 @@ function Get-SourceForgeDownloadUrl {
     }
 }
 
+# 指定 URL からファイルを 1 回だけ取得し、一時ファイルへ保存
+function Invoke-FileDownload {
+    param(
+        [string]$Url,
+        [string]$OutputPath,
+        [hashtable]$Headers = @{}
+    )
+
+    $downloadUrl = $Url
+    if ($Url -match 'sourceforge\.net/projects/.+/files/.+/download') {
+        $downloadUrl = Get-SourceForgeDownloadUrl -Url $Url
+        Write-Host "    Resolved to: $downloadUrl"
+    }
+
+    $requestArgs = @{
+        Uri             = $downloadUrl
+        OutFile         = $OutputPath
+        UseBasicParsing = $true
+        ErrorAction     = 'Stop'
+    }
+    if ($Headers -and $Headers.Count -gt 0) {
+        $requestArgs.Headers = $Headers
+    }
+
+    Invoke-WebRequest @requestArgs
+}
+
 # 指定 URL からファイルをダウンロードして保存
 # 既存ファイルは -Force 指定時のみ上書き。取得失敗時は既存ファイルを保持
-# 取得に失敗した場合は、間隔を空けて試し直します。保存先への配置の失敗は、取得し直しても直らないため試し直しません。
+# Sha256 を指定した場合は、取得したファイルを保存の前に照合します。既存ファイルも照合し、一致しなければ取得し直します。
+# 取得に失敗した場合と、取得したファイルの SHA-256 が一致しない場合は、間隔を空けて試し直します。
+# GitHub のリリースの URL では、試し直しても取得できなければ、最後に GitHub の API から 1 回だけ取得します。
+# 保存先への配置の失敗は、取得し直しても直らないため試し直しません。
 function Save-DownloadedFile {
     param(
         [string]$Url,
         [string]$OutputPath,
         [hashtable]$Headers = @{},
-        [switch]$Force
+        [switch]$Force,
+        [string]$Sha256 = "",
+        # 呼び出し元へ、最後の失敗の理由を返します (New-PackageSourceFailure のオブジェクトを Failure に設定)。
+        [hashtable]$Outcome = @{}
     )
 
     $fileName = Split-Path $OutputPath -Leaf
 
     if ((Test-Path $OutputPath) -and -not $Force) {
-        Write-Host "  $fileName already exists. Skipping."
-        return $true
+        $mismatch = Get-Sha256Mismatch -Path $OutputPath -Sha256 $Sha256
+        if (-not $mismatch) {
+            Write-Host "  $fileName already exists. Skipping."
+            return $true
+        }
+        Write-Host "  ${fileName}: SHA-256 が一致しないため、取得し直します (定義: $($mismatch.ExpectedSha256)、実際: $($mismatch.ActualSha256))" -ForegroundColor Yellow
     }
 
     # ダウンロード途中の不完全ファイルによる既存破損を防ぐため、一時ファイルを経由して配置
     $temporaryPath = "$OutputPath.download"
     $originalProgressPreference = $ProgressPreference
+    $failure = $null
 
     try {
         Write-Host "  Downloading $fileName..."
@@ -64,41 +102,41 @@ function Save-DownloadedFile {
         # Invoke-WebRequest のプログレス表示に伴うスループット低下を回避するため非表示化
         $ProgressPreference = 'SilentlyContinue'
 
-        for ($attempt = 1; $attempt -le $script:DownloadAttemptCount; $attempt++) {
+        $canUseGitHubApi = $null -ne (Get-GitHubReleaseUrlParts -Url $Url)
+        $totalAttempts = $script:DownloadAttemptCount + $(if ($canUseGitHubApi) { 1 } else { 0 })
+        for ($attempt = 1; $attempt -le $totalAttempts; $attempt++) {
+            $failure = $null
             try {
-                $downloadUrl = $Url
-                if ($Url -match 'sourceforge\.net/projects/.+/files/.+/download') {
-                    $downloadUrl = Get-SourceForgeDownloadUrl -Url $Url
-                    Write-Host "    Resolved to: $downloadUrl"
-                }
-
                 if (Test-Path $temporaryPath) {
                     Remove-Item $temporaryPath -Force -ErrorAction SilentlyContinue
                 }
 
-                $requestArgs = @{
-                    Uri             = $downloadUrl
-                    OutFile         = $temporaryPath
-                    UseBasicParsing = $true
-                    ErrorAction     = 'Stop'
+                if ($attempt -le $script:DownloadAttemptCount) {
+                    Invoke-FileDownload -Url $Url -OutputPath $temporaryPath -Headers $Headers
+                } else {
+                    Write-Host "  GitHub の API から $fileName を取得します..."
+                    Save-GitHubReleaseAsset -Url $Url -OutputPath $temporaryPath
                 }
-                if ($Headers -and $Headers.Count -gt 0) {
-                    $requestArgs.Headers = $Headers
-                }
-
-                Invoke-WebRequest @requestArgs
 
                 if (-not (Test-Path $temporaryPath)) {
                     throw "Download failed"
                 }
 
+                $failure = Get-Sha256Mismatch -Path $temporaryPath -Sha256 $Sha256
+                if ($failure) { throw $failure.Message }
+
                 break
             } catch {
-                if ($attempt -ge $script:DownloadAttemptCount) {
+                if (-not $failure) { $failure = New-PackageSourceFailure -Message $_.Exception.Message }
+                if ($attempt -ge $totalAttempts) {
                     throw
                 }
-                Write-Host "  $fileName の取得に失敗しました ($attempt / $($script:DownloadAttemptCount) 回目)。$($script:DownloadRetryIntervalSeconds) 秒後に取得し直します: $($_.Exception.Message)" -ForegroundColor Yellow
-                Start-Sleep -Seconds $script:DownloadRetryIntervalSeconds
+                if ($attempt -lt $script:DownloadAttemptCount) {
+                    Write-Host "  $fileName の取得に失敗しました ($attempt / $($script:DownloadAttemptCount) 回目)。$($script:DownloadRetryIntervalSeconds) 秒後に取得し直します: $($failure.Message)" -ForegroundColor Yellow
+                    Start-Sleep -Seconds $script:DownloadRetryIntervalSeconds
+                } else {
+                    Write-Host "  $fileName の取得に失敗しました ($attempt / $($script:DownloadAttemptCount) 回目): $($failure.Message)" -ForegroundColor Yellow
+                }
             }
         }
 
@@ -108,6 +146,7 @@ function Save-DownloadedFile {
         Write-Host "  $fileName download completed. (${fileSizeMB} MB)"
         return $true
     } catch {
+        $Outcome.Failure = if ($failure) { $failure } else { New-PackageSourceFailure -Message $_.Exception.Message }
         Write-Host "  $fileName download failed: $($_.Exception.Message)" -ForegroundColor Red
         if (Test-Path $OutputPath) {
             Write-Host "  既存のファイルはそのまま残します: $fileName" -ForegroundColor Yellow

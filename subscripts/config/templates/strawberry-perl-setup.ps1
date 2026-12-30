@@ -7,7 +7,8 @@
 #    Git 付属の Perl (msys) を前提とするシェル スクリプトが、Strawberry Perl を起動しないようにします。
 #    perl.exe は同じディレクトリの perl5xx.dll を読み込むため、ディレクトリは移しません。
 #
-# 2. 標準モジュールだけで動く構成にするため、次を削除します (約 986 MB から約 72 MB)。
+# 2. 標準モジュールだけで動く構成にするため、次があれば削除します。
+#    補助スクリプト以外は、packages.psd1 の ArchiveIncludePaths により、配布物から取り出しません。
 #    - c: CPAN モジュールを C からビルドするための gcc などのツール一式
 #    - perl\vendor: 標準以外の CPAN モジュール
 #    - portable.perl と portableshell.bat: portable.perl があると、起動時に

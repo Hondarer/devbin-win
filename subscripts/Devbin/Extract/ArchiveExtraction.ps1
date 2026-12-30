@@ -12,11 +12,66 @@ function Unblock-ArchiveFile {
     }
 }
 
+# ZIP から、指定したパス (ファイル、またはディレクトリの配下すべて) のファイルだけを取り出し
+# パスは ZIP のルートからの相対パスで、大文字と小文字を区別しません。
+# ファイルが 1 つもないパスがあれば、配布物の構成が変わったと判断して例外を送出します。
+function Expand-ZipIncludePaths {
+    param(
+        [string]$ZipPath,
+        [string]$DestinationPath,
+        [string[]]$IncludePaths
+    )
+
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+    $paths = @($IncludePaths | ForEach-Object { ($_ -replace '\\', '/').Trim('/') })
+    $foundPaths = @{}
+    $separator = [System.IO.Path]::DirectorySeparatorChar
+    $root = [System.IO.Path]::GetFullPath($DestinationPath).TrimEnd('\', '/') + $separator
+
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        foreach ($entry in $archive.Entries) {
+            $entryName = $entry.FullName -replace '\\', '/'
+            # 末尾が区切り文字のエントリはディレクトリです。空のディレクトリは導入先に作らないため、取り出しません。
+            if ($entryName.EndsWith('/')) { continue }
+
+            $includePath = $null
+            foreach ($path in $paths) {
+                if ($entryName -eq $path -or $entryName.StartsWith("$path/", [StringComparison]::OrdinalIgnoreCase)) {
+                    $includePath = $path
+                    break
+                }
+            }
+            if (-not $includePath) { continue }
+            $foundPaths[$includePath] = $true
+
+            # 「..」などを含むエントリで、展開先の外へ書き込まないことを確かめます。
+            $filePath = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $entryName.Replace([char]'/', $separator)))
+            if (-not $filePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "The archive entry is outside the destination directory: $entryName"
+            }
+            [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($filePath)) | Out-Null
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $filePath, $false)
+        }
+    } finally {
+        $archive.Dispose()
+    }
+
+    $missingPaths = @($paths | Where-Object { -not $foundPaths.ContainsKey($_) })
+    if ($missingPaths.Count -gt 0) {
+        throw "ArchiveIncludePaths のパスが配布物にありません: $($missingPaths -join ', ')"
+    }
+}
+
 # アーカイブを一時ディレクトリに展開 (拡張子に応じて .NET の ZipFile または tar.exe を使用)
+# IncludePaths を指定すると、そのパスのファイルだけを取り出します (ZIP だけに対応)。
 function Expand-ArchiveToTemp {
     param(
         [string]$ArchiveFile,
-        [string]$TempDir
+        [string]$TempDir,
+        [string[]]$IncludePaths = @()
     )
 
     if (Test-Path $TempDir) {
@@ -25,6 +80,10 @@ function Expand-ArchiveToTemp {
     New-Item -ItemType Directory -Path $TempDir | Out-Null
 
     $fileExtension = [System.IO.Path]::GetExtension($ArchiveFile).ToLower()
+    $includePathList = @($IncludePaths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($includePathList.Count -gt 0 -and $fileExtension -ne ".zip") {
+        throw "ArchiveIncludePaths is supported only for .zip files: $ArchiveFile"
+    }
 
     if ($fileExtension -eq ".zip") {
         # Expand-Archive は PSModulePath の状態によって PowerShell 7 用の Microsoft.PowerShell.Archive (1.2.x) が
@@ -34,7 +93,11 @@ function Expand-ArchiveToTemp {
         $sessionPath = $ExecutionContext.SessionState.Path
         $zipPath = $sessionPath.GetUnresolvedProviderPathFromPSPath($ArchiveFile)
         $destinationPath = $sessionPath.GetUnresolvedProviderPathFromPSPath($TempDir)
-        [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $destinationPath)
+        if ($includePathList.Count -gt 0) {
+            Expand-ZipIncludePaths -ZipPath $zipPath -DestinationPath $destinationPath -IncludePaths $includePathList
+        } else {
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $destinationPath)
+        }
     }
     elseif ($fileExtension -in @(".7z", ".zst", ".xz")) {
         $tarPath = "$env:WINDIR\System32\tar.exe"

@@ -21,8 +21,31 @@ function Get-PackageByShortName {
     return $null
 }
 
+# 配布物の SHA-256 の定義を検証し、検出されたエラー一覧を返却
+# DownloadUrl がある部品には、Sha256 と、照合しない理由 (Sha256Exempt) のどちらか一方が必要です。
+function Test-PackageSha256Definition {
+    param([hashtable]$Package)
+
+    $shortName = [string]$Package.ShortName
+    $hasSha256 = $Package.ContainsKey("Sha256")
+    $hasExempt = $Package.ContainsKey("Sha256Exempt")
+
+    if (-not $hasSha256 -and -not $hasExempt -and -not [string]::IsNullOrWhiteSpace([string]$Package.DownloadUrl)) {
+        "DownloadUrl の配布物の Sha256 がありません: $shortName (Update-PackageSha256.ps1 で値を書いてください)"
+    }
+    if ($hasSha256 -and $hasExempt) {
+        "Sha256 と Sha256Exempt の両方が指定されています: $shortName"
+    }
+    if ($hasSha256 -and -not (Test-Sha256Text -Value ([string]$Package.Sha256))) {
+        "Sha256 が 64 桁の 16 進数ではありません: $shortName"
+    }
+    if ($hasExempt -and [string]::IsNullOrWhiteSpace([string]$Package.Sha256Exempt)) {
+        "Sha256Exempt の理由が空です: $shortName"
+    }
+}
+
 # パッケージ定義群の整合性を検証し、検出されたエラー一覧を返却
-# 検証項目: 必須プロパティの有無、ShortName の重複、未定義の依存パッケージ、循環依存
+# 検証項目: 必須プロパティの有無、ShortName の重複、配布物の SHA-256 の定義、未定義の依存パッケージ、循環依存
 function Test-PackageCatalog {
     param([array]$Packages)
 
@@ -46,6 +69,8 @@ function Test-PackageCatalog {
             $errors += "ShortName が重複しています: $shortName"
         }
         $seen[$shortName] = $true
+
+        $errors += @(Test-PackageSha256Definition -Package $package)
     }
 
     $shortNames = @($Packages | ForEach-Object { [string]$_.ShortName } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })

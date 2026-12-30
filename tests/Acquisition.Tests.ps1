@@ -441,6 +441,254 @@ Describe "Save-DownloadedFile" {
     }
 }
 
+Describe "Save-DownloadedFile の SHA-256 の照合" {
+
+    # 取得のたびに、Bodies の内容を順に保存します。最後の内容は、繰り返し使います。
+    Mock Invoke-WebRequest -ModuleName Devbin {
+        $state = $global:DevbinTestDownload
+        [IO.File]::WriteAllText($OutFile, $state.Bodies[[math]::Min($state.Requests, $state.Bodies.Count - 1)])
+        $state.Requests++
+    }
+    Mock Start-Sleep -ModuleName Devbin { $global:DevbinTestDownload.Waits += $Seconds }
+    # SHA-256("good")
+    $goodSha256 = "770e607624d689265ca6c44884d0807d9b054d23c473c106c72be9de08b7376c"
+
+    # 戻り値: Result / Requests / Waits / Content (保存先の内容。なければ空) / Failure / Text (画面の表示)
+    function Invoke-TestDownload {
+        param([string]$Existing, [string[]]$Bodies = @("good"), [string]$Sha256 = $goodSha256)
+
+        $dir = New-TestDirectory
+        try {
+            $outputPath = Join-Path $dir "tool.zip"
+            if ($Existing) { [IO.File]::WriteAllText($outputPath, $Existing) }
+            $global:DevbinTestDownload = @{ Requests = 0; Waits = @(); Bodies = $Bodies }
+            $outcome = @{}
+            $output = @(Save-DownloadedFile -Url "https://example.com/tool.zip" -OutputPath $outputPath -Sha256 $Sha256 -Outcome $outcome 6>&1)
+            return @{
+                Result   = $output[-1]
+                Text     = ($output | ForEach-Object { "$_" }) -join "`n"
+                Requests = $global:DevbinTestDownload.Requests
+                Waits    = $global:DevbinTestDownload.Waits -join ","
+                Content  = $(if (Test-Path $outputPath) { [IO.File]::ReadAllText($outputPath) } else { "" })
+                Rest     = @(Get-ChildItem $dir | Where-Object { $_.Name -ne "tool.zip" }).Count
+                Failure  = $outcome.Failure
+            }
+        } finally {
+            Remove-Variable -Name DevbinTestDownload -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $dir
+        }
+    }
+
+    It "一致したファイルを保存する。定義の大文字と小文字は区別しない" {
+        foreach ($sha256 in @($goodSha256, $goodSha256.ToUpperInvariant())) {
+            $run = Invoke-TestDownload -Sha256 $sha256
+            $run.Result | Should Be $true
+            $run.Requests | Should Be 1
+            $run.Content | Should Be "good"
+        }
+    }
+
+    It "一致しなければ取得の失敗として数え、一致するまで 3 回試す" {
+        $run = Invoke-TestDownload -Bodies @("bad", "bad", "good")
+        $run.Result | Should Be $true
+        $run.Requests | Should Be 3
+        $run.Waits | Should Be "5,5"
+        $run.Content | Should Be "good"
+    }
+
+    It "3 回とも一致しなければ保存せず、定義の値と実際の値を示す" {
+        $run = Invoke-TestDownload -Bodies @("bad")
+        $run.Result | Should Be $false
+        $run.Requests | Should Be 3
+        $run.Content | Should Be ""
+        $run.Rest | Should Be 0
+        $run.Failure.ExpectedSha256 | Should Be $goodSha256
+        $run.Failure.ActualSha256 | Should Match '^[0-9a-f]{64}$'
+        $run.Text.Contains($goodSha256) | Should Be $true
+        $run.Text.Contains($run.Failure.ActualSha256) | Should Be $true
+    }
+
+    It "手元のファイルが一致すれば取得せず、一致しなければ取得し直す" {
+        $run = Invoke-TestDownload -Existing "good"
+        $run.Result | Should Be $true
+        $run.Requests | Should Be 0
+
+        $run = Invoke-TestDownload -Existing "bad"
+        $run.Result | Should Be $true
+        $run.Requests | Should Be 1
+        $run.Content | Should Be "good"
+        $run.Text.Contains("SHA-256 が一致しないため、取得し直します") | Should Be $true
+    }
+
+    It "取得し直せなくても、手元のファイルを消さない" {
+        $run = Invoke-TestDownload -Existing "old" -Bodies @("bad")
+        $run.Result | Should Be $false
+        $run.Content | Should Be "old"
+        $run.Rest | Should Be 0
+    }
+}
+
+Describe "Save-DownloadedFile の GitHub の API への切り替え" {
+
+    $releaseUrl = "https://github.com/owner/tool/releases/download/v1%2B2/tool-1.0.zip"
+    Mock Invoke-WebRequest -ModuleName Devbin { $global:DevbinTestGitHub.Direct++; throw "(504) Gateway Timeout" }
+    Mock Start-Sleep -ModuleName Devbin { }
+    # GitHub の API と、配布物を置くサーバーの応答をまねます。
+    Mock Send-GitHubRequest -ModuleName Devbin {
+        $state = $global:DevbinTestGitHub
+        $state.Requests += "$($Uri.AbsoluteUri)|$($Headers['Accept'])|$($Headers['Authorization'])"
+        if ($state.Fails) { throw "(403) rate limit exceeded" }
+        if ($Uri.AbsolutePath -like "*/releases/tags/*") {
+            $json = '{ "assets": [ { "name": "other.zip", "url": "https://api.github.com/repos/owner/tool/releases/assets/1", "digest": null },' +
+                ' { "name": "tool-1.0.zip", "url": "https://api.github.com/repos/owner/tool/releases/assets/2", "digest": "sha256:' + ("AB" * 32) + '" } ] }'
+            return [PSCustomObject]@{ RedirectUri = $null; Content = $json }
+        }
+        if ($Uri.Host -eq "api.github.com") {
+            return [PSCustomObject]@{ RedirectUri = [Uri]"https://objects.example.invalid/tool?signature=1"; Content = "" }
+        }
+        [IO.File]::WriteAllText($OutputPath, "good")
+        return [PSCustomObject]@{ RedirectUri = $null; Content = "" }
+    }
+
+    # 戻り値: Result / Direct (直接の取得の回数) / Requests (API の経路の要求) / Content / Failure
+    function Invoke-TestGitHubDownload {
+        param([string]$Url, [string]$Token = "", [switch]$Fails, [string]$Sha256 = "")
+
+        $dir = New-TestDirectory
+        $savedToken = $env:DEVBIN_GITHUB_TOKEN
+        try {
+            $env:DEVBIN_GITHUB_TOKEN = $Token
+            $global:DevbinTestGitHub = @{ Direct = 0; Requests = @(); Fails = [bool]$Fails }
+            $outputPath = Join-Path $dir "tool-1.0.zip"
+            $outcome = @{}
+            $result = Save-DownloadedFile -Url $Url -OutputPath $outputPath -Sha256 $Sha256 -Outcome $outcome
+            return @{
+                Result = $result; Direct = $global:DevbinTestGitHub.Direct; Requests = @($global:DevbinTestGitHub.Requests); Failure = $outcome.Failure
+                Content = $(if (Test-Path $outputPath) { [IO.File]::ReadAllText($outputPath) } else { "" })
+            }
+        } finally {
+            $env:DEVBIN_GITHUB_TOKEN = $savedToken
+            Remove-Variable -Name DevbinTestGitHub -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $dir
+        }
+    }
+
+    It "3 回とも失敗したら API から取得し、トークンは api.github.com だけに送る" {
+        $run = Invoke-TestGitHubDownload -Url $releaseUrl -Token "secret"
+        $run.Result | Should Be $true
+        $run.Direct | Should Be 3
+        $run.Content | Should Be "good"
+        ($run.Requests -join "`n") | Should Be (@(
+            "https://api.github.com/repos/owner/tool/releases/tags/v1%2B2|application/vnd.github+json|Bearer secret"
+            "https://api.github.com/repos/owner/tool/releases/assets/2|application/octet-stream|Bearer secret"
+            "https://objects.example.invalid/tool?signature=1||"
+        ) -join "`n")
+    }
+
+    It "トークンがなければ、トークンなしで要求する" {
+        $run = Invoke-TestGitHubDownload -Url $releaseUrl
+        $run.Result | Should Be $true
+        @($run.Requests | Where-Object { $_ -match "Bearer" }).Count | Should Be 0
+    }
+
+    It "API から取得したファイルも照合する" {
+        $run = Invoke-TestGitHubDownload -Url $releaseUrl -Sha256 ("0" * 64)
+        $run.Result | Should Be $false
+        $run.Content | Should Be ""
+        $run.Failure.ExpectedSha256 | Should Be ("0" * 64)
+    }
+
+    It "API からも取得できなければ、最後のエラーを返す" {
+        $run = Invoke-TestGitHubDownload -Url $releaseUrl -Fails
+        $run.Result | Should Be $false
+        $run.Direct | Should Be 3
+        $run.Requests.Count | Should Be 1
+        $run.Failure.Message | Should Be "(403) rate limit exceeded"
+    }
+
+    It "GitHub のリリース以外の URL では API を使わない" {
+        foreach ($url in @(
+            "https://example.com/owner/tool/releases/download/v1/tool-1.0.zip",
+            "https://gitlab.com/owner/tool/releases/download/v1/tool-1.0.zip",
+            "https://github.com/owner/tool/archive/refs/tags/v1.zip",
+            "https://github.com.example.com/owner/tool/releases/download/v1/tool-1.0.zip"
+        )) {
+            $run = Invoke-TestGitHubDownload -Url $url -Token "secret"
+            $run.Result | Should Be $false
+            $run.Direct | Should Be 3
+            $run.Requests.Count | Should Be 0
+        }
+    }
+
+    It "リリースの情報から、配布元の SHA-256 を読み取る" {
+        $global:DevbinTestGitHub = @{ Direct = 0; Requests = @(); Fails = $false }
+        try {
+            InModuleScope Devbin {
+                (Get-GitHubReleaseAsset -Url "https://github.com/owner/tool/releases/download/v1/tool-1.0.zip").Sha256 | Should Be ("ab" * 32)
+                (Get-GitHubReleaseAsset -Url "https://github.com/owner/tool/releases/download/v1/other.zip").Sha256 | Should Be ""
+                { Get-GitHubReleaseAsset -Url "https://github.com/owner/tool/releases/download/v1/missing.zip" } | Should Throw "missing.zip"
+            }
+        } finally {
+            Remove-Variable -Name DevbinTestGitHub -Scope Global -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+Describe "変更を始める前の SHA-256 の照合" {
+
+    Mock Start-Sleep -ModuleName Devbin { }
+    Mock Invoke-WebRequest -ModuleName Devbin {
+        $global:DevbinTestRequests++
+        if ($global:DevbinTestBody -eq "") { throw "network error" }
+        [IO.File]::WriteAllText($OutFile, $global:DevbinTestBody)
+    }
+
+    # 手元の tool-1.0.0.zip の内容が "bad" の状態で、配布物を準備します。get-pip と同じく展開しない部品 (CopyToPackages) も同じ結果になります。
+    function Get-TestMissingSourceText {
+        param([string]$Body, [string]$Strategy, [switch]$Offline)
+
+        $root = New-TestDirectory
+        try {
+            $global:DevbinTestRequests = 0
+            $global:DevbinTestBody = $Body
+            $packagesDir = Join-Path $root "packages"
+            New-Item -ItemType Directory -Path $packagesDir, (Join-Path $root "subscripts") -Force | Out-Null
+            $archivePath = Join-Path $packagesDir "tool-1.0.0.zip"
+            [IO.File]::WriteAllText($archivePath, "bad")
+            if ($Offline) { New-Item -ItemType File -Path (Join-Path $packagesDir "OFFLINE") -Force | Out-Null }
+            $global:DevbinTestArguments = @{
+                ShortNames = @("tool"); InstallDir = (Join-Path $root "bin"); ScriptDir = (Join-Path $root "subscripts")
+                Packages   = @(New-TestPackage -ShortName "tool" -Extra @{
+                    DownloadUrl = "https://example.invalid/tool-1.0.0.zip"; ExtractStrategy = $Strategy
+                    Sha256 = "770e607624d689265ca6c44884d0807d9b054d23c473c106c72be9de08b7376c"
+                })
+            }
+            $missing = @(InModuleScope Devbin {
+                $arguments = $global:DevbinTestArguments
+                Get-ChangePlanMissingSources @arguments
+            }) | Where-Object { $_.Item -notmatch "wheel" }
+            $kind = @($missing | ForEach-Object { if ($_.Failure.ExpectedSha256) { "mismatch" } else { "error" } }) -join ","
+            return "missing=$kind,requests=$($global:DevbinTestRequests),content=$([IO.File]::ReadAllText($archivePath))"
+        } finally {
+            Remove-Variable -Name DevbinTestRequests, DevbinTestBody, DevbinTestArguments -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $root
+        }
+    }
+
+    foreach ($strategy in @("Standard", "CopyToPackages")) {
+        It "$strategy の部品は、手元のファイルが一致しなければ取得し直し、できなければ準備の失敗にする" {
+            Mock Invoke-PipWheelDownload -ModuleName Devbin { [PSCustomObject]@{ Success = $true; Skipped = $true; Missing = @(); Message = "" } }
+            Get-TestMissingSourceText -Strategy $strategy -Body "good" | Should Be "missing=,requests=1,content=good"
+            Get-TestMissingSourceText -Strategy $strategy -Body "other" | Should Be "missing=mismatch,requests=3,content=bad"
+            Get-TestMissingSourceText -Strategy $strategy -Body "" | Should Be "missing=error,requests=3,content=bad"
+        }
+
+        It "$strategy の部品は、packages\OFFLINE があれば取得せずに準備の失敗にする" {
+            Get-TestMissingSourceText -Strategy $strategy -Body "good" -Offline | Should Be "missing=mismatch,requests=0,content=bad"
+        }
+    }
+}
+
 Describe "Test-ShouldAcquirePipWheels" {
 
     It "対象を絞り込んでいなければ取得する" {

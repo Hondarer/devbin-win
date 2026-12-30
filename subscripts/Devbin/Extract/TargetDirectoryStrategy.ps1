@@ -49,7 +49,7 @@ function Invoke-VersionNormalizedExtract {
     throw "Failed to extract version from folder name"
 }
 
-# TargetDirectory 戦略: 一時展開されたファイルを指定ターゲットディレクトリへ配置 (ファイル名での絞り込み、直下への配置、長いパス対応および事後ディレクトリ作成に対応)
+# TargetDirectory 戦略: 一時展開されたファイルを指定ターゲットディレクトリへ配置 (取り出すパスの指定、ファイル名での絞り込み、直下への配置、長いパス対応および事後ディレクトリ作成に対応)
 function Invoke-TargetDirectoryExtract {
     param(
         [string]$ArchiveFile,
@@ -59,7 +59,7 @@ function Invoke-TargetDirectoryExtract {
     )
 
     Unblock-ArchiveFile $ArchiveFile
-    Expand-ArchiveToTemp -ArchiveFile $ArchiveFile -TempDir $TempDir
+    Expand-ArchiveToTemp -ArchiveFile $ArchiveFile -TempDir $TempDir -IncludePaths $Config.ArchiveIncludePaths
 
     $targetFolderName = $Config.TargetDirectory
     $targetPath = Join-Path $BinDir $targetFolderName

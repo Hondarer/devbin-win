@@ -46,9 +46,11 @@ subscripts/Devbin/Extract/
 
 どの戦略でも、次の場合は導入の失敗とします。使えない部品を、導入済みと記録しないためです。
 
+- 配布物の SHA-256 が、定義の `Sha256` と一致しない。どの戦略でも、展開や実行の直前に照合します。
 - 配置先のファイルが使用中の場合など、コピーまたは移動できないファイルが 1 つでもある。
 - 配置するファイルが 1 つもない。`FilePattern` に一致するファイルがない場合も含みます。
 - `PostSetupScript` が 0 以外の終了コードを返した。
+- `ArchiveIncludePaths` に書いたパスのファイルが、配布物に 1 つもない。
 - `PostExtract` の `CopyFiles` で指定したファイルがない、またはコピーできない。
 
 失敗した後の扱いは、[Setup-Bin.ps1 設計書](./setup-bin-design.md#導入の失敗) を参照してください。
@@ -78,11 +80,14 @@ ZIP、7z、zstd 圧縮 tar (.pkg.tar.zst)、および xz 圧縮 tar (.tar.xz) �
 function Expand-ArchiveToTemp {
     param(
         [string]$ArchiveFile,
-        [string]$TempDir
+        [string]$TempDir,
+        [string[]]$IncludePaths = @()
     )
     # ...
 }
 ```
+
+`IncludePaths` を指定すると、そのパスのファイルだけを取り出します。ZIP だけに対応し、ほかの形式ではエラーにします。
 
 ### Get-ExtractedSourcePath
 
@@ -347,6 +352,7 @@ ZIP を展開後、指定されたディレクトリ名で配置します。
 | パラメーター | 説明 | 型 | 必須 |
 |-----------|------|-----|------|
 | TargetDirectory | ターゲットディレクトリ名 | string | ✅ |
+| ArchiveIncludePaths | ZIP から取り出すパスの配列。省略時はすべてを展開 | string[] | ❌ |
 | FilePattern | 配置するファイル名の正規表現。省略時はすべてのファイル | string | ❌ |
 | Flatten | サブディレクトリのファイルも TargetDirectory の直下へ配置 | bool | ❌ |
 | UseLongPathSupport | 長いパス対応を有効化 | bool | ❌ |
@@ -356,12 +362,35 @@ ZIP を展開後、指定されたディレクトリ名で配置します。
 #### 処理フロー
 
 1. アーカイブをブロック解除
-2. 一時ディレクトリに展開
+2. 一時ディレクトリに展開。ArchiveIncludePaths が指定されている場合は、そのパスのファイルだけを展開
 3. ソースパスを特定
 4. TargetDirectory で指定された名前のディレクトリを bin に作成
 5. ファイルをそのディレクトリにコピー。FilePattern が指定されている場合は、一致するファイルだけをコピー
 6. PostSetupScript を実行 (指定されている場合)
 7. PostExtract 処理を実行 (指定されている場合)
+
+#### パスを指定した展開
+
+配布物のうち、一部のファイルだけを使う場合は、`ArchiveIncludePaths` に取り出すパスを書きます。
+使わないファイルを書き出さないため、大きな配布物を短い時間で導入できます。
+
+```powershell
+@{
+    Name = "Strawberry Perl"
+    ShortName = "strawberry-perl"
+    ArchivePattern = "^strawberry-perl-.*-64bit-portable\.zip$"
+    ExtractStrategy = "TargetDirectory"
+    TargetDirectory = "strawberry-perl"
+    ArchiveIncludePaths = @("perl/bin", "perl/lib", "licenses", "win32", "README.txt", "DISTRIBUTIONS.txt")
+    PostSetupScript = "strawberry-perl-setup.ps1"
+    DownloadUrl = "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54232_64bit/strawberry-perl-5.42.3.2-64bit-portable.zip"
+}
+```
+
+- パスは、ZIP のルートからの相対パスです。ディレクトリを書くと、その配下のファイルをすべて取り出します。大文字と小文字は区別しません。
+- 書いたパスのうち、該当するファイルが 1 つもないものがあれば、導入の失敗とします。配布物の構成が変わったことに気付くためです。
+- 空のディレクトリは作りません。
+- ZIP だけに対応しています。
 
 #### PostExtract サポート
 

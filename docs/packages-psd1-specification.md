@@ -49,6 +49,8 @@ packages.psd1 は PowerShell データファイル (.psd1) 形式で記述され
 | ArchivePattern | アーカイブファイルのパターン (正規表現) | string | ✅ |
 | ExtractStrategy | 抽出戦略名 | string | ✅ |
 | DownloadUrl | パッケージのダウンロード URL | string | ✅ |
+| Sha256 | `DownloadUrl` の配布物の SHA-256 (64 桁の 16 進数)。`DownloadUrl` があり、`Sha256Exempt` がない場合は必須 | string | 条件付き |
+| Sha256Exempt | 配布物の SHA-256 を照合しない理由。`Sha256` とは同時に指定できない | string | ❌ |
 | DownloadFileName | packages フォルダーへ保存するファイル名を明示指定する。未指定時は URL から算出後、必要に応じて Version を付与して正規化する | string | ❌ |
 | DownloadHeaders | ダウンロード時に `Invoke-WebRequest` へ渡す HTTP ヘッダー。配布元が `User-Agent` や `Referer` を要求する場合に指定する | hashtable | ❌ |
 
@@ -347,7 +349,10 @@ packages フォルダー内の旧バージョンのアーカイブを見つけ�
 
 SourceForge の URL は自動的に実際のダウンロード URL に変換されます。
 
-取得に失敗した場合は、5 秒おきに、合わせて 3 回まで試します。3 回とも失敗した場合だけ、取得の失敗とします。
+取得に失敗した場合は、5 秒おきに、合わせて 3 回まで試します。取得したファイルの SHA-256 が `Sha256` と一致しない場合も、失敗に数えます。
+`https://github.com/<所有者>/<名前>/releases/download/<タグ>/<ファイル>` の形の URL では、3 回とも失敗すると、[GitHub の API](https://docs.github.com/en/rest/releases/assets) から同じファイルを 1 回だけ取得します。
+環境変数 `DEVBIN_GITHUB_TOKEN` があれば、トークンとして `api.github.com` への要求だけに付けます。なければ、トークンなしで要求します。
+すべて失敗した場合だけ、取得の失敗とします。
 
 `DownloadHeaders` を指定すると、`Get-Packages.ps1` はそのハッシュテーブルを `Invoke-WebRequest -Headers` に渡します。
 通常は指定不要ですが、配布元がブラウザー相当の `User-Agent` や元ページの `Referer` を要求する場合に使用します。
@@ -369,6 +374,41 @@ DownloadHeaders = @{
 `Install-Component` は、`ArchivePattern` に一致しても版の異なるアーカイブ、および版を含まない URL 由来の元ファイル名は使用しません。
 このようなファイルしか無い場合は、オンラインでは定義の版を取得してから導入し、オフラインでは資材の不足として扱います。
 `packages.psd1` の版を上げた後、`Get-Packages.ps1` の実行前にインストールしても、旧版の実体を導入しないようにするためです。
+
+#### Sha256 と Sha256Exempt
+
+`Sha256` は、`DownloadUrl` の配布物の SHA-256 です。大文字と小文字は区別しません。
+配布元で中身が変わったファイルや、途中で壊れたファイルを導入しないために照合します。
+
+```powershell
+DownloadUrl = "https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip"
+Sha256 = "161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7"
+```
+
+取得元の URL に版がなく、中身が予告なく変わる配布物は、値を決められません。`Sha256` の代わりに、`Sha256Exempt` に照合しない理由を書きます。
+
+```powershell
+Sha256Exempt = "取得元の URL に版がなく、中身が予告なく変わるため"
+```
+
+次の定義は、一覧を読み込むときにエラーにします。1 つでもあれば、導入も取得も始めません。
+
+- `DownloadUrl` があり、`Sha256` も `Sha256Exempt` もない
+- `Sha256` と `Sha256Exempt` の両方がある
+- `Sha256` が 64 桁の 16 進数ではない
+- `Sha256Exempt` の理由が空である
+
+照合する時点と、一致しない場合の動作は次のとおりです。画面での導入、`Get-Packages.ps1`、GitHub Actions での導入に共通です。
+
+| 時点 | 一致しない場合 |
+|------|--------------|
+| 取得した直後 | 保存せず、取得の失敗に数える |
+| 取得の前に、同じ名前のファイルがあった | 「SHA-256 が一致しないため、取得し直します」と表示し、取得する。取得できなくても、手元のファイルは消さない |
+| 展開の直前 | 展開せず、導入の失敗とする |
+| `packages\OFFLINE` がある環境で導入する | 取得せず、配布物の不足として扱う |
+
+一致しない場合は、定義の値と実際の値の両方を表示します。照合を省くオプションはありません。
+Visual Studio Build Tools は、Microsoft の一覧にある値と照合します。npm と pip の部品には `DownloadUrl` がないため、対象外です。
 
 #### DownloadVersion と VersionSource
 
@@ -517,6 +557,7 @@ ZIP を展開後、指定されたディレクトリ名で配置します。
 
 **追加パラメーター**:
 - `TargetDirectory` (必須): ターゲットディレクトリ名
+- `ArchiveIncludePaths` (オプション): ZIP から取り出すパスの配列。配布物のうち、一部のファイルだけを使う場合に指定します。省略時はすべてを展開します。詳細は [TargetDirectory 戦略](./extract-strategies-specification.md#targetdirectory-戦略) を参照してください
 - `FilePattern` (オプション): 配置するファイル名の正規表現。省略時はすべてのファイル
 - `Flatten` (オプション): サブディレクトリのファイルも、ターゲットディレクトリの直下へ配置 (ブール値)
 - `UseLongPathSupport` (オプション): 長いパス対応を有効化 (ブール値)
@@ -865,6 +906,7 @@ packages.psd1 の `Packages` 配列に新しいパッケージ定義を追加す
             ArchivePattern = "newtool-.*-win-x64\.zip$"
             ExtractStrategy = "Standard"
             DownloadUrl = "https://example.com/newtool.zip"
+            Sha256 = "<配布物の SHA-256>"
             # コンポーネント管理プロパティ
             DependsOn = @()
             PathDirs = @()
@@ -884,6 +926,31 @@ packages.psd1 の `Packages` 配列に新しいパッケージ定義を追加す
 3. packages.psd1 に定義を追加
 
 詳細は [extract-strategies-specification.md](./extract-strategies-specification.md) を参照してください。
+
+## パッケージを更新する手順
+
+配布物の版を更新するときは、次の順に行います。
+
+1. `packages.psd1` の `Version`、`DownloadUrl` などを新しい版に変えます。
+2. 次のコマンドで、`Sha256` を書き換えます。複数の部品は、`ShortName` をカンマで区切ります。
+
+   ```powershell
+   .\subscripts\Update-PackageSha256.ps1 -PackageShortNames nasm
+   ```
+
+3. `packages.psd1` の差分を確かめます。
+
+`Update-PackageSha256.ps1` は、`DownloadUrl` から配布物を一時フォルダーへ取得し、計算した SHA-256 を `packages.psd1` に書きます。
+`Sha256` の行がなければ、`DownloadUrl` の次に加えます。ほかの行、BOM、改行コードは変えません。新しい部品を加えたときも、同じコマンドで値を書けます。
+
+GitHub のリリースに SHA-256 (`digest`) があれば、計算した値と比べます。異なる場合と、GitHub の API から値を確かめられない場合はエラーにし、定義を変えません。
+書いた後は、値と、配布元の値と比べた結果を表示します。
+
+```text
+nasm: 161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7 を書き込みました (配布元の値: なし。取得したファイルから計算)
+```
+
+「配布元の値: なし」は、取得したファイルが配布元のものと同じかどうかを確かめていないことを示します。配布元のサイトに SHA-256 が掲載されている場合は、見比べてください。
 
 ## パッケージを一覧から除く場合
 

@@ -12,6 +12,29 @@ Windows 用開発バイナリの自動配置ツールです。
 導入の記録 (`bin\.devbin-manifest.json`) がない環境だけは、完全アンインストールをしてから導入し直してください。
 手順は、[導入済みの環境の更新](docs/Install-Bin.md#導入済みの環境の更新) を参照してください。
 
+## GitHub Actions での利用
+
+このリポジトリは、GitHub Actions の部品 (アクション) としても使えます。Windows のランナーに、指定した道具を `packages.psd1` で決めた版で導入します。
+
+```yaml
+- uses: Hondarer/devbin-win@<タグ>
+  with:
+    tools: nasm pandoc-crossref doxygen
+```
+
+| 入力 | 必須 | 説明 |
+| --- | --- | --- |
+| `tools` | ✅ | 道具の短い名前 (`packages.psd1` の `ShortName`)。空白または改行で区切る |
+| `github-token` | ❌ | GitHub の API から配布物を取得するときに使うトークン。省略時は、ジョブのトークン (`github.token`) |
+
+- 必要とする道具は、書かなくても導入します。上の例では、pandoc-crossref が必要とする pandoc も入ります。
+- 導入した道具は、後のステップの PATH に加わります。ランナーに同じ名前のコマンドがあっても、devbin-win のものが先に見つかります。
+- 1 つでも導入できない道具があれば、ステップが失敗します。
+- 同じジョブで 2 回以上使うと、道具が追加されます。
+
+開発者の PC では使えません。`Manage-Bin.cmd` を使ってください。
+仕組みは、[Setup-Bin.ps1 設計書](docs/setup-bin-design.md#github-actions-での導入) を参照してください。
+
 ## インストールされるパッケージ
 
 ### Node.js
@@ -111,7 +134,7 @@ from [lierdakil/pandoc-crossref](https://github.com/lierdakil/pandoc-crossref)
 
 from [https://doxygen.nl/](https://doxygen.nl/)
 
-- [doxygen-1.17.0.windows.x64.bin.zip](https://www.doxygen.nl/files/doxygen-1.17.0.windows.x64.bin.zip)
+- [doxygen-1.17.0.windows.x64.bin.zip](https://github.com/doxygen/doxygen/releases/download/Release_1_17_0/doxygen-1.17.0.windows.x64.bin.zip)
 
 > [!WARNING]
 > Doxygen は 1.17.0 に固定しています。最新版へ更新するときも 1.18.0 にしないでください。
@@ -291,8 +314,8 @@ from [StrawberryPerl/Perl-Dist-Strawberry](https://github.com/StrawberryPerl/Per
 
 ポータブル版の ZIP を `bin\strawberry-perl` に展開し、`perl\bin\perl.exe` を `strawberry-perl.exe` に改名します。
 `perl\bin` を PATH の後段へ追加します。`perl` で起動するものは変わりません。
-gcc などのツール一式 (`c`) と標準以外の CPAN モジュール (`perl\vendor`) は削除し、標準モジュールだけの構成にします。
-`perl\bin` 内の補助スクリプト (`.bat` / `.cmd` / `.pl` / 拡張子なし) も削除し、実行ファイルと DLL は保持します。
+gcc などのツール一式 (`c`) と標準以外の CPAN モジュール (`perl\vendor`) は取り出さず、標準モジュールだけの構成にします。
+`perl\bin` 内の補助スクリプト (`.bat` / `.cmd` / `.pl` / 拡張子なし) は削除し、実行ファイルと DLL は保持します。
 
 ### WinFlexBison
 

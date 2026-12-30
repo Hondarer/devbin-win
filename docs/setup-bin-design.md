@@ -15,6 +15,8 @@
 subscripts/
 +- Setup-Bin.ps1          (メインスクリプト)
 +- Get-Packages.ps1       (パッケージ取得)
++- Install-CiTools.ps1    (GitHub Actions での導入。ルートの action.yml から呼び出す)
++- Update-PackageSha256.ps1 (packages.psd1 の Sha256 の書き換え)
 +- Devbin/                (内部モジュール)
 |  +- Devbin.psm1         (統合読み込みと公開関数の宣言)
 |  +- Context/            (実行コンテキスト: 絶対パスの集約)
@@ -117,7 +119,7 @@ Devbin/Extract に実装された抽出パターンです。
 
 - `Import-DevbinDataFile`: `.psd1` をハッシュテーブルとして読み込みます。`Import-PowerShellDataFile` は Windows PowerShell 5.1 に存在しないため、同等の仕組みである AST の `SafeGetValue()` を使用します。ファイル内のコードは実行されません。
 - `Import-PackageCatalog`: 定義を読み込み、整合性検査の結果 (`Success` / `Packages` / `Errors`) とあわせて返します。
-- `Test-PackageCatalog`: 必須プロパティ、`ShortName` の重複、未定義の依存先、循環依存を変更開始前に検出します。
+- `Test-PackageCatalog`: 必須プロパティ、`ShortName` の重複、未定義の依存先、循環依存、`Sha256` と `Sha256Exempt` の誤りを変更開始前に検出します。
 - `Resolve-DependencyOrder`: 導入順を解決します。循環依存と未定義の依存先は順序ではなく失敗として返します。
 - `Get-UninstallOrder`: 削除順 (依存元から依存先) を求めます。
 - `Get-PackageDownloadFileName`: 保存アーカイブ名を決定します。版表記の判定は区切り文字と大文字小文字の違いを吸収するため、取得側と導入側で同一の名前になります。
@@ -308,15 +310,16 @@ UI は計画の表示と確認のみを行い、依存解決やマニフェス�
 | ComponentFileRemoval.ps1 | 削除対象ファイルの列挙、使用中の判定、削除 |
 | ComponentUninstall.ps1 | 削除、孤立した依存関係の解消、廃止した部品の削除 |
 | ComponentChangePlan.ps1 | 操作計画の作成と適用 |
+| CiInstall.ps1 | GitHub Actions のランナーへの、画面を出さない導入 |
 
 ### 主要関数
 
-- `Install-Component`: コンポーネントを取得・展開し、環境変数と PATH を設定してマニフェストに登録します。
+- `Install-Component`: コンポーネントを取得・展開し、環境変数と PATH を設定してマニフェストに登録します。`-SkipRegistration` を指定すると、ユーザーの環境変数、PATH、データの保存先を設定しません。環境変数の値は、設定しない場合もマニフェストに記録します。`Update-Component` と `Invoke-ComponentChangePlan` にも同じ引数があり、[GitHub Actions での導入](#github-actions-での導入) だけが指定します。
 - `Uninstall-Component`: 依存元を確認してコンポーネントを削除し、最後に、孤立した非公開の依存関係 (Hidden) も解消します。ファイルを削除できない場合は、環境変数を変えず、記録に「作業中」の印を残して `$false` を返します。
 - `Remove-RetiredComponent`: 廃止した部品を、マニフェストの記録だけを使って削除します。削除できれば `$true`、ファイルが残れば、「作業中」の印を付けた記録を残して `$false` を返します。
 - `Update-Component`: コンポーネントを再インストール (更新) します。マニフェストに記録した既存ファイルを先に削除してから導入します。Node.js のように `bin` へ展開する Standard 戦略では、この削除を省くと付属 npm と既存の `node_modules` が混ざり、直後の npm の実行が失敗します。`NpmInstall` は npm が既存のパッケージを置き換えるため、先に削除しません。失敗した場合は、記録に「作業中」の印を残して `$false` を返し (npm の部品の配布物を取得できない場合は、何も変えません)、引数 `Outcome` の `RemovalFailed` (既存ファイルを削除できない) と `RecordFailed` (記録を保存できない) で、導入の失敗と区別します。
 - `Test-ComponentInstalled`: 導入済みかを判定します。マニフェストは devbin が最後に操作した結果であるため、`Packages` と `InstallDir` を渡した場合、`NpmInstall` コンポーネントは npm のグローバル ツリーの実物で判定します。導入、アンインストール、依存元の確認 (`Get-Dependents`) はこの形で呼び出します。
-- `Resolve-ComponentSource`: 導入に必要なファイルを確認し、不足していれば取得を試みます。ファイルが揃わない場合は失敗を返します。
+- `Resolve-ComponentSource`: 導入に必要なファイルを確認し、不足しているか、SHA-256 が定義と一致しなければ取得を試みます。ファイルが揃わない場合は、失敗と、その理由 (`Failure`) を返します。
 - `Get-ComponentEnvVarValues`: `EnvVars` と `EnvVarIsLiteral` から実際に設定する値を算出します。設定側と削除側で同一の値を参照するよう、計算ロジックを一元化しています。
 - `Get-ComponentRecordedFiles`: 部品のものとして記録するファイルとディレクトリの一覧を返します。ファイル一覧のないレガシー導入は、`DetectFiles` を消した後も続きから削除できるよう、`Get-ComponentRemovalTargets` の対象を返します。
 - `Get-ComponentRemovalTargets`: マニフェストのファイル一覧または `DetectFiles` に基づいて、削除するファイルとディレクトリを列挙します。変更を始める前の使用中の確認と、実際の削除の両方で使い、範囲がずれないようにします。他のコンポーネントが参照しているファイルとディレクトリは含めません。ファイル一覧があるか、途中で止まった部品であれば、一覧にあるものだけを対象にします。`TargetDirectory` のディレクトリも、一覧になければ利用者のものである可能性があるため、対象にしません。ファイル一覧のないレガシー導入は、`TargetDirectory` または `DetectFiles` のルート ディレクトリごと対象にします。ただし、`DetectFiles` のファイルがあるか、記録の `PathDirs` が配下を指すディレクトリに限ります。`PipInstall` のルート ディレクトリは Python のものなので対象にせず、`DetectFiles` と、pip の導入の記録 (`.dist-info`) だけを対象にします。
@@ -330,7 +333,7 @@ UI は計画の表示と確認のみを行い、依存解決やマニフェス�
 古いファイルを削除してから配布物の不足や使用中のファイルが分かると、ツールを使えない状態で止まります。
 それを防ぐため、`Invoke-ComponentChangePlan` は、次の順に確かめます。どれかで止まった場合は、マニフェストも `bin` も変えません。
 
-1. 配布物 (`Get-ChangePlanMissingSources`): インストールと再インストールの対象を、`Hidden` の部品も含めて `packages` で確かめ、不足していれば取得します。対象の部品が依存する CopyToPackages の部品 (pip 本体など) は、導入済みで計画に入らない場合も、`packages` のファイルを導入に使うため確かめます。1 つでも用意できなければ、不足をすべて返します。
+1. 配布物 (`Get-ChangePlanMissingSources`): インストールと再インストールの対象を、`Hidden` の部品も含めて `packages` で確かめ、不足しているか、SHA-256 が定義と一致しなければ取得します。対象の部品が依存する CopyToPackages の部品 (pip 本体など) は、導入済みで計画に入らない場合も、`packages` のファイルを導入に使うため確かめます。1 つでも用意できなければ、不足をすべて返します。
 2. リンク (`Get-ChangePlanLinkedPaths`): 部品のファイルを消す場所と置く場所の途中に、`bin` の中のリンクがあれば、リンクの場所と先をすべて返します。詳しくは [リンクの先になる場所](#リンクの先になる場所) を参照してください。
 3. 使用中のファイル (`Get-ChangePlanFilesInUse`): 廃止した部品、再インストールとアンインストールの対象が削除するファイルを、ディレクトリの配下も含めて確かめ、使用中のものをすべて返します。計画の中の部品どうしだけが共有するファイルも対象です。`NpmInstall` は対象に含めません。
 
@@ -400,6 +403,7 @@ npm または pip が動かず、Node.js または Python を同じ計画で導�
 部品を使えなくなる失敗は、すべての部品で導入の失敗とします。使えない部品を導入済みと記録すると、適用し直しても直らず、依存する部品の失敗も続くためです。
 
 - ファイルの配置: コピーまたは移動できないファイルが 1 つでもある場合と、配置するファイルが 1 つもない場合が対象です。
+- 配布物の照合: 展開の直前に確かめた SHA-256 が、定義と一致しない場合が対象です。
 - 展開した後の処理: 導入後の設定のスクリプト (`PostSetupScript`) と `pip install` が、0 以外の終了コードを返した場合が対象です。`PostSetupScript` は、必要なファイルがない場合にも 0 以外を返します。PowerShell 7 のアイコンのように、使用に影響しない失敗は警告だけにします。
 - 外部のコマンドの成否は、終了コードだけで判定します。標準エラーへの出力は失敗とみなしません。`Invoke-ExternalCommand` で実行し、出力を画面へ送って、戻り値に混ぜません。
 - 展開した後の処理の失敗では、結果の `Message` に、失敗したスクリプトの名前かコマンドと、終了コードを示します。
@@ -475,6 +479,57 @@ npm または pip が動かず、Node.js または Python を同じ計画で導�
 そのため、選択中かつ導入済み (Installed または Updateable) の依存元のうち、`DetectFiles` が依存先の `TargetDirectory` 配下にあるものは、同じ計画で再インストールします。
 依存先の失敗に伴うスキップ処理は、新規導入と再インストールの双方に適用します。
 削除可否の判定にはマニフェストの情報だけでなく、選択中の新規導入予定や Legacy な依存元の存在も考慮します。
+
+## GitHub Actions での導入
+
+### 概要
+
+`action.yml` は、GitHub Actions の Windows のランナーへ、指定した道具を画面を出さずに導入する部品です。使い方は [README](../README.md#github-actions-での利用) を参照してください。
+版、取得元、展開の方法は `packages.psd1` で決まるため、開発者の PC と同じものが入ります。
+
+```text
+action.yml                      (入力を環境変数で受け取り、Install-CiTools.ps1 を呼び出す)
++- subscripts/Install-CiTools.ps1  (環境の確認、エラーの表示、終了コード)
+   +- Devbin/Install/CiInstall.ps1 (名前の検査、計画の作成、ファイルの確認、PATH と環境変数の出力)
+```
+
+導入先は `%RUNNER_TEMP%\devbin-win\bin`、配布物の保存先は部品の場所の `packages` です。
+
+### CI 専用とする理由
+
+`Install-CiTools.ps1` は、`GITHUB_ACTIONS` が `true` でない場合と、`GITHUB_PATH`、`GITHUB_ENV`、`RUNNER_TEMP` のどれかがない場合に、何も変えずに終了コード 1 で終わります。
+
+ジョブごとに作り直されるランナーでは、変更の確認も、削除や元に戻す操作も要りません。開発者の PC では、使用中のファイルや利用者の設定への影響を画面で確かめてから変更します。
+また、この導入はユーザーの PATH と環境変数を設定しないため、開発者の PC で使っても、導入した道具をターミナルから使えません。
+
+### 処理フロー
+
+1. `packages.psd1` を読み込み、整合性を検査します。
+2. 指定された名前を調べます (`Resolve-CiToolSelection`)。空の指定と、定義にない名前はエラーです。重複は 1 つにまとめ、依存する道具を加えて導入の順に並べます。
+3. 指定した道具と、依存する道具だけの計画を作ります (`New-CiChangePlan`)。指定していない導入済みの道具は、削除も更新もしません。ただし、入れ直す道具のディレクトリの中にある導入済みの道具 (`python3` の中の pip の部品など) は、入れ直すと消えるため、一緒に入れ直します。
+4. `Invoke-ComponentChangePlan -SkipRegistration` で、取得、照合、展開を行います。取得する wheel は、計画にある pip の部品と Python の初期設定に使うものだけに絞ります (`Select-PackagesForPipAcquisition`)。
+5. 計画に含めた道具の `DetectFiles` が、すべてあることを確かめます。
+6. `GITHUB_PATH` と `GITHUB_ENV` に書き、導入した道具の一覧を表示します。
+
+どこかで失敗すると、理由を `::error::` で表示し、`GITHUB_PATH` と `GITHUB_ENV` に何も書かずに終了コード 1 で終わります。複数の道具が失敗した場合は、すべて表示します。
+同じジョブで部品をもう一度呼ぶと、道具が追加されます。指定した道具が導入済みで、版が定義より古ければ更新します。
+
+### PATH と環境変数
+
+ユーザーの環境変数は、同じジョブのほかのステップに届きません。代わりに、GitHub Actions の [ワークフロー コマンド](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands) のファイルに書きます。文字コードは BOM なしの UTF-8 です。
+
+`GITHUB_PATH` は、後に書いた行ほど PATH の前に来ます。画面で導入した場合と同じ順序にするため、次の順に書きます。
+
+1. `PathPosition = "Append"` の道具の `PathDirs`
+2. ほかの道具の `PathDirs` (定義の逆順)
+3. 導入先
+
+どれも、ランナーに元からある PATH より前になります。`Append` の道具も同じです。
+2 回目の呼び出しでも全体の順序を保つため、導入済みのすべての道具を書きます。
+
+`SkipIfCommand` は使いません。ランナーには `python` や `dotnet` が入っているため、使うと devbin-win のものが PATH に加わらないためです。
+
+`GITHUB_ENV` には、道具の `EnvVars` から求めた値を書きます。
 
 ## CLI 対話型メニュー (Devbin/Menu)
 
@@ -564,7 +619,7 @@ packages.psd1 からダウンロード URL を読み込み、必要なパッケ�
 
 1. `packages.psd1` を読み込みます。
 2. 各パッケージの `DownloadUrl`、`DownloadHeaders`、保存ファイル名を抽出し、必要に応じてバージョン情報付きの保存名へ正規化します。
-3. `DownloadHeaders` が指定されている場合は HTTP ヘッダーとして付与し、ファイルをダウンロードします。
+3. `DownloadHeaders` が指定されている場合は HTTP ヘッダーとして付与し、ファイルをダウンロードします。`Sha256` と一致したファイルだけを保存します。同じ名前のファイルがあれば照合し、一致しなければ取得し直します。
 4. 対象パッケージの `ArchivePattern` に一致する旧バージョンのファイル、および不要となった元のファイル名の一時ファイルを削除します。
 5. ダウンロードした `.exe` ファイルのゾーン識別子 (ブロック) を解除します。
 6. `NpmInstall` 定義のパッケージについては `Devbin/Packages/Npm/DevbinNpm.psm1` を呼び出し、一時 prefix への `npm install -g` で得た npm のキャッシュと `npm-cache-manifest.json` を、ShortName ごとに `packages/npm-packages/<ShortName>/` 配下へ保存します。保存前に、そのキャッシュだけで `npm install -g --offline` を再現できることを確認します。
@@ -589,6 +644,18 @@ packages.psd1 からダウンロード URL を読み込み、必要なパッケ�
 初期選択には例外規則があります。
 オフライン環境へ資材を置いた行為自体が導入の意思表示とみなせるため、`Initialize-MenuState` は資材が揃っている項目を `DefaultChecked = $false` であってもチェック状態にします。
 この例外は初回導入時 (既存の導入が 1 件も無い場合) のみ働きます。既に何かを導入済みの環境では、選択は導入状態に従います。
+
+### 取得の再試行と照合
+
+`Save-DownloadedFile` (`FileDownload.ps1`) が、取得、照合、保存を行います。画面での導入中の取得にも、同じ処理を使います。
+
+- 取得の失敗と SHA-256 の不一致では、5 秒おきに、合わせて 3 回まで試します。
+- GitHub のリリースの URL では、3 回とも失敗すると、GitHub の API から 1 回だけ取得します (`GitHubRelease.ps1`)。
+- トークン (`DEVBIN_GITHUB_TOKEN`) は、`api.github.com` への要求だけに付けます。API は、ファイルを置いた別のサーバーへ転送することがあり、そこへ GitHub のトークンを送らないためです。転送は自動ではたどらず、転送先ごとにヘッダーを決め直します。
+- 一時ファイルへ取得してから照合し、一致したものだけを保存先へ移します。失敗しても、手元のファイルは残ります。
+
+SHA-256 の計算と比較は `PackageHash.ps1`、`packages.psd1` への書き込みは `PackageHashUpdate.ps1` が担当します。
+定義の書き方と照合する時点は、[packages.psd1 仕様書](./packages-psd1-specification.md#sha256-と-sha256exempt) を参照してください。
 
 ### SourceForge URL 対応
 

@@ -275,6 +275,58 @@ Describe "Invoke-PipWheelDownload" {
     }
 }
 
+Describe "Select-PackagesForPipAcquisition" {
+
+    # ShortNames の部品を取得したときに、pip download へ渡す名前を求めます。Python と pip は起動しません。
+    function Get-TestPipDownloadSpecs {
+        param([array]$Packages, [string[]]$ShortNames, [switch]$IncludeCorePackages)
+
+        $root = New-TestDirectory
+        try {
+            $global:DevbinTestPipSpecs = @()
+            $context = [PSCustomObject]@{
+                PackagesDir = (Join-Path $root "packages"); SubscriptsDir = (Join-Path $root "subscripts"); PipPackagesDir = (Join-Path $root "packages\pip-packages")
+            }
+            Invoke-PackageAcquisition -Packages $Packages -Context $context -ShortNames $ShortNames | Out-Null
+            $corePattern = '^(pip|certifi|setuptools|wheel|packaging|pytest)(==|$)'
+            $specs = @($global:DevbinTestPipSpecs | Where-Object { $_ -notmatch $corePattern }) -join ","
+            if ($IncludeCorePackages) { return "$(@($global:DevbinTestPipSpecs | Where-Object { $_ -match $corePattern }).Count -gt 0):$specs" }
+            return $specs
+        } finally {
+            Remove-Variable -Name DevbinTestPipSpecs -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $root
+        }
+    }
+
+    Mock Get-Command -ModuleName Devbin { [PSCustomObject]@{ Source = "python.exe" } } -ParameterFilter { $Name -eq "python.exe" }
+    Mock Save-PipWheelPackages -ModuleName Devbin { $global:DevbinTestPipSpecs = $DownloadSpecs; return 1 }
+    Mock Invoke-ArchiveDownload -ModuleName Devbin { [PSCustomObject]@{ Success = $true; SuccessCount = 1; TotalCount = 1; FailedShortNames = @(); Failures = @() } }
+    $packages = @(
+        (New-TestPackage -ShortName "python" -Extra @{ DownloadUrl = "https://example.invalid/python-1.0.0.zip" }),
+        (New-TestPackage -ShortName "yamllint" -Version "1.0" -Extra @{ ExtractStrategy = "PipInstall"; PipPackage = "yamllint"; PipDependencies = @("pathspec") }),
+        (New-TestPackage -ShortName "mkdocs" -Version "2.0" -Extra @{ ExtractStrategy = "PipInstall"; PipPackage = "mkdocs" }),
+        (New-TestPackage -ShortName "theme" -Version "3.0" -Extra @{ ExtractStrategy = "PipInstall"; PipPackage = "theme" })
+    )
+
+    It "指定した pip の部品と、それが必要とするものだけを取得する" {
+        $selected = @(Select-PackagesForPipAcquisition -Packages $packages -ShortNames @("python", "yamllint", "theme"))
+        (@($selected | ForEach-Object { $_.ShortName }) -join ",") | Should Be "python,yamllint,theme"
+        # 1 つずつ取得しても、指定したものはすべてそろいます。
+        Get-TestPipDownloadSpecs -Packages $selected -ShortNames @("yamllint") | Should Be "yamllint==1.0,pathspec,theme==3.0"
+    }
+
+    It "pip の部品を指定しなければ、Python の初期設定に使うものだけを取得する" {
+        $selected = @(Select-PackagesForPipAcquisition -Packages $packages -ShortNames @("python"))
+        (@($selected | ForEach-Object { $_.ShortName }) -join ",") | Should Be "python"
+        # $true は、Python の初期設定に使うもの (pip など) を取得したことを示します。
+        Get-TestPipDownloadSpecs -Packages $selected -ShortNames @("python") -IncludeCorePackages | Should Be "True:"
+    }
+
+    It "絞らない場合は、これまでと同じく、一覧の pip の部品をすべて取得する" {
+        Get-TestPipDownloadSpecs -Packages $packages -ShortNames @("mkdocs") | Should Be "yamllint==1.0,pathspec,mkdocs==2.0,theme==3.0"
+    }
+}
+
 Describe "pip 関連実装の一本化" {
 
     # 各スクリプトに旧実装の重複定義が残存していないことを確認します (Devbin モジュールへ集約済み)。

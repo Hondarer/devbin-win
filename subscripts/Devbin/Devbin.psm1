@@ -44,8 +44,11 @@ $script:DevbinSourceFiles = @(
     "State\Manifest.ps1"
     "State\ComponentProgress.ps1"
     "State\ComponentStatus.ps1"
+    "Packages\PackageHash.ps1"
+    "Packages\GitHubRelease.ps1"
     "Packages\FileDownload.ps1"
     "Packages\ArchivePackage.ps1"
+    "Packages\PackageHashUpdate.ps1"
     "Packages\PipCache.ps1"
     "Packages\NpmCacheDownload.ps1"
     "Packages\VsBuildToolsDownload.ps1"
@@ -68,6 +71,7 @@ $script:DevbinSourceFiles = @(
     "Install\ComponentFileRemoval.ps1"
     "Install\ComponentUninstall.ps1"
     "Install\ComponentChangePlan.ps1"
+    "Install\CiInstall.ps1"
     "Menu\ConsoleInput.ps1"
     "Menu\MenuState.ps1"
     "Menu\MenuNavigation.ps1"
@@ -178,12 +182,16 @@ Export-ModuleMember -Function @(
     'Get-ComponentStatus',
     'Get-DirectorySnapshot',
     # Packages
+    'Get-FileSha256',
+    'Get-GitHubReleaseUrlParts',
     'Save-DownloadedFile',
     'Unblock-PackageFiles',
     'Select-TargetPackages',
     'Get-ArchiveDownloadTargets',
     'Remove-OldPackageFiles',
     'Invoke-ArchiveDownload',
+    'Set-PackageSha256',
+    'Update-PackageSha256',
     'Save-PipWheelPackages',
     'Invoke-PipWheelDownload',
     'Invoke-NpmCacheDownload',
@@ -192,6 +200,7 @@ Export-ModuleMember -Function @(
     'Test-DevbinOfflineMode',
     'Get-ManagedPackageKeepRelativePaths',
     'Remove-UnreferencedPackageFiles',
+    'Select-PackagesForPipAcquisition',
     'Invoke-PackageAcquisition',
     # Packages/Npm (子モジュールからの再エクスポート)
     'Get-NpmPackageSpecs',
@@ -239,6 +248,14 @@ Export-ModuleMember -Function @(
     'Get-UnlistedComponentChangeCount',
     'New-ComponentChangePlan',
     'Invoke-ComponentChangePlan',
+    'Resolve-CiToolSelection',
+    'New-CiChangePlan',
+    'Get-CiInstallErrors',
+    'Get-CiMissingFileErrors',
+    'Get-CiPathLines',
+    'Get-CiEnvLines',
+    'Add-CiCommandLines',
+    'Invoke-CiToolInstall',
     # Menu
     'Get-MenuItems',
     'Invoke-MenuLoop'

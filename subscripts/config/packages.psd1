@@ -537,6 +537,7 @@
             ExtractPath = ""
             FilePattern = "^(nasm|ndisasm)\.exe$"
             DownloadUrl = "https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip"
+            Sha256 = "161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -556,8 +557,10 @@
             ArchivePattern = "^strawberry-perl-.*-64bit-portable\.zip$"
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "strawberry-perl"
+            ArchiveIncludePaths = @("perl/bin", "perl/lib", "licenses", "win32", "README.txt", "DISTRIBUTIONS.txt")
             PostSetupScript = "strawberry-perl-setup.ps1"
             DownloadUrl = "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54232_64bit/strawberry-perl-5.42.3.2-64bit-portable.zip"
+            Sha256 = "102f1c85d0b12e3e03931e07bf755a12d556726fac2f1a5f18f64f09f74f1cca"
             DependsOn = @()
             PathDirs = @("strawberry-perl\perl\bin")
             PathPosition = "Append"
@@ -577,6 +580,7 @@
             TargetDirectory = "winflexbison"
             PostSetupScript = "winflexbison-setup.ps1"
             DownloadUrl = "https://github.com/lexxmark/winflexbison/releases/download/v2.5.26/win_flex_bison-2.5.26.zip"
+            Sha256 = "d6b348e63ef2a1101298ace92f70db4ce917af9ac85afd4e822bea9aa7f9e18a"
             DependsOn = @()
             PathDirs = @("winflexbison")
             EnvVars = @{}
@@ -807,7 +811,7 @@
             Version = "1.17.0"
             ArchivePattern = "doxygen-.*\.windows\.x64\.bin\.zip$"
             ExtractStrategy = "Standard"
-            DownloadUrl = "https://www.doxygen.nl/files/doxygen-1.17.0.windows.x64.bin.zip"
+            DownloadUrl = "https://github.com/doxygen/doxygen/releases/download/Release_1_17_0/doxygen-1.17.0.windows.x64.bin.zip"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -1330,6 +1334,7 @@ endlocal
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "pstools"
             DownloadUrl = "https://download.sysinternals.com/files/PSTools.zip"
+            Sha256Exempt = "取得元の URL に版がなく、中身が予告なく変わるため"
             DownloadFileName = "PSTools-2.56.zip"
             VersionSource = @{
                 Type = "ZipEntry"

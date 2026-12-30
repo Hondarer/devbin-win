@@ -232,6 +232,104 @@ Describe "Expand-ArchiveToTemp" {
     }
 }
 
+Describe "ArchiveIncludePaths" {
+
+    $entries = @("perl\bin\perl.exe", "perl\lib\sub\Config.pm", "perl\library\other.pm", "perl\vendor\vendor.pm", "c\bin\gcc.exe", "README.txt", "README.txt.bak")
+
+    # tool を展開し、導入先のファイルの一覧を返します。失敗した場合は "failed" で始まります。
+    function Invoke-TestIncludeExtract {
+        param([string[]]$IncludePaths = $null, [string[]]$Entries)
+
+        $workDir = New-TestDirectory
+        try {
+            $archive = Join-Path $workDir "tool-1.0.0.zip"
+            New-TestArchive -Path $archive -Entries $Entries
+            $pkg = New-TestPackage -ShortName "tool" -Extra @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "tool" }
+            if ($null -ne $IncludePaths) { $pkg.ArchiveIncludePaths = $IncludePaths }
+            $binDir = Join-Path $workDir "bin"
+            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+
+            $result = Invoke-ExtractStrategy -PackageConfig $pkg -ArchiveFile $archive -BinDir $binDir -ScriptDir $workDir
+            $files = Get-ChildItem -Path $binDir -Recurse -File |
+                ForEach-Object { $_.FullName.Substring($binDir.Length + 1) -replace '/', '\' } | Join-SortedText
+            return $(if ($result) { $files } else { "failed:$files" })
+        } finally {
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "指定したパスのファイルだけを展開する" {
+        $expected = "tool\README.txt,tool\perl\bin\perl.exe,tool\perl\lib\sub\Config.pm"
+        Invoke-TestIncludeExtract -Entries $entries -IncludePaths @("perl/bin", "perl/lib", "README.txt") | Should Be $expected
+        Invoke-TestIncludeExtract -Entries $entries -IncludePaths @("PERL\bin\", "/perl/lib/", "readme.txt") | Should Be $expected
+    }
+
+    It "配布物にないパスがあれば、何も配置せずに失敗する" {
+        Invoke-TestIncludeExtract -Entries $entries -IncludePaths @("perl/bin", "perl/missing") | Should Be "failed:"
+        Invoke-TestIncludeExtract -Entries $entries -IncludePaths @("perl/bi") | Should Be "failed:"
+    }
+
+    It "項目がない道具は、すべて展開する" {
+        Invoke-TestIncludeExtract -Entries $entries |
+            Should Be "tool\README.txt,tool\README.txt.bak,tool\c\bin\gcc.exe,tool\perl\bin\perl.exe,tool\perl\lib\sub\Config.pm,tool\perl\library\other.pm,tool\perl\vendor\vendor.pm"
+    }
+
+    It "展開先の外を指すファイルを取り出さない" {
+        $workDir = New-TestDirectory
+        try {
+            Add-Type -AssemblyName System.IO.Compression
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $archive = Join-Path $workDir "tool.zip"
+            $zip = [System.IO.Compression.ZipFile]::Open($archive, [System.IO.Compression.ZipArchiveMode]::Create)
+            try {
+                $writer = New-Object System.IO.StreamWriter($zip.CreateEntry("perl/../../outside.txt").Open())
+                $writer.Write("outside")
+                $writer.Dispose()
+            } finally {
+                $zip.Dispose()
+            }
+
+            { Expand-ArchiveToTemp -ArchiveFile $archive -TempDir (Join-Path $workDir "extract") -IncludePaths @("perl") } | Should Throw "outside"
+            (Test-Path (Join-Path $workDir "outside.txt")) | Should Be $false
+        } finally {
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "ZIP 以外では失敗にする" {
+        { Expand-ArchiveToTemp -ArchiveFile "tool.7z" -TempDir (Join-Path $TestDrive "extract-7z") -IncludePaths @("perl") } | Should Throw "ArchiveIncludePaths"
+    }
+}
+
+Describe "展開の直前の SHA-256 の照合" {
+
+    It "一致しない配布物は展開せず、定義の値と実際の値を返す" {
+        $workDir = New-TestDirectory
+        try {
+            $archive = Join-Path $workDir "tool.zip"
+            New-TestArchive -Path $archive -Entries @("tool.exe")
+            $binDir = Join-Path $workDir "bin"
+            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+            $actual = Get-FileSha256 -Path $archive
+
+            $outcome = @{}
+            $pkg = New-TestPackage -ShortName "tool" -Extra @{ Sha256 = ("0" * 64) }
+            Invoke-ExtractStrategy -PackageConfig $pkg -ArchiveFile $archive -BinDir $binDir -ScriptDir $workDir -Outcome $outcome | Should Be $false
+            (Test-Path (Join-Path $binDir "tool.exe")) | Should Be $false
+            $outcome.SourceFailure.ExpectedSha256 | Should Be ("0" * 64)
+            $outcome.SourceFailure.ActualSha256 | Should Be $actual
+            $outcome.FailureMessage | Should Match "$("0" * 64).*$actual"
+
+            # 大文字で書いた値も一致とみなします。
+            $pkg.Sha256 = $actual.ToUpperInvariant()
+            Invoke-ExtractStrategy -PackageConfig $pkg -ArchiveFile $archive -BinDir $binDir -ScriptDir $workDir | Should Be $true
+            (Test-Path (Join-Path $binDir "tool.exe")) | Should Be $true
+        } finally {
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+}
+
 Describe "Invoke-ExtractStrategy" {
 
     It "Standard 戦略は展開した中身を配置先へ移す" {

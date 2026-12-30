@@ -2,6 +2,8 @@
 # コンポーネントのインストールおよび再インストール (更新)
 
 # 単一のコンポーネントをインストールします。
+# SkipRegistration を指定すると、ユーザーの環境変数、PATH、データの保存先を設定しません。ファイルの配置と導入の記録は、指定しない場合と同じです。
+# ユーザーの設定がほかの処理に届かない、CI の導入で使います。
 function Install-Component {
     param(
         [string]$ShortName,
@@ -12,8 +14,9 @@ function Install-Component {
         [switch]$SkipDeps,
         # 再インストールの一部として呼ばれた場合は見出しを出さず、完了メッセージを再インストール向けにします。
         [switch]$Reinstall,
+        [switch]$SkipRegistration,
         [hashtable]$InProgress = @{},
-        # 呼び出し元へ、失敗の種類と理由を返します (記録の保存の失敗は RecordFailed、画面に示す理由は FailureMessage)。
+        # 呼び出し元へ、失敗の種類と理由を返します (記録の保存の失敗は RecordFailed、画面に示す理由は FailureMessage、配布物を使えない理由は SourceFailure)。
         [hashtable]$Outcome = @{}
     )
 
@@ -26,7 +29,7 @@ function Install-Component {
     if (-not $Reinstall) {
         # 途中で止まった部品は、残っているファイルを消してから入れ直します。
         if (Test-ComponentInProgress -Manifest $Manifest -ShortName $ShortName) {
-            return (Update-Component -ShortName $ShortName -Packages $Packages -InstallDir $InstallDir -ScriptDir $ScriptDir -Manifest $Manifest -Outcome $Outcome)
+            return (Update-Component -ShortName $ShortName -Packages $Packages -InstallDir $InstallDir -ScriptDir $ScriptDir -Manifest $Manifest -SkipRegistration:$SkipRegistration -Outcome $Outcome)
         }
         # インストール済みの場合は処理をスキップします。
         if (Test-ComponentInstalled -Manifest $Manifest -ShortName $ShortName -Packages $Packages -InstallDir $InstallDir) {
@@ -55,6 +58,7 @@ function Install-Component {
                     -InstallDir $InstallDir `
                     -ScriptDir $ScriptDir `
                     -Manifest $Manifest `
+                    -SkipRegistration:$SkipRegistration `
                     -InProgress $InProgress
                 if (-not $depResult) {
                     Write-Host "Error: Failed to install dependency '$dep'" -ForegroundColor Red
@@ -106,6 +110,7 @@ function Install-Component {
         -PackagesDir $packagesDir
 
     if (-not $source.Success) {
+        $Outcome.SourceFailure = $source.Failure
         return $false
     }
     $archiveFile = $source.ArchiveFile
@@ -128,7 +133,7 @@ function Install-Component {
     # 導入処理 (公式インストーラーなど) が最初の設定を書き込む時点で保存先が決まっているよう、配置より前に設定します。
     $storageEnvNames = @()
     try {
-        $storageEnvNames = @(Initialize-DevbinComponentStorage -ShortName $ShortName)
+        if (-not $SkipRegistration) { $storageEnvNames = @(Initialize-DevbinComponentStorage -ShortName $ShortName) }
         if ($storageEnvNames.Count -gt 0) {
             Write-Host "  ユーザー データの保存先を設定しました: $($storageEnvNames -join ', ')"
             Sync-EnvironmentVariables -VariableNames $storageEnvNames -Indent 4 | Out-Null
@@ -217,7 +222,7 @@ function Install-Component {
     $hasBrowserConfig = Test-ComponentUsesEdge -PackageConfig $pkg
     if ($envVarsConfig.Count -gt 0 -or $hasBrowserConfig) {
         Write-Host ""
-        Write-Host "  環境変数を設定中..."
+        if (-not $SkipRegistration) { Write-Host "  環境変数を設定中..." }
         try {
             $appliedEnvVars = Resolve-ComponentEnvVars -InstallDir $InstallDir -PackageConfig $pkg
             # 途中で止まっても、アンインストールで解除できるよう、設定する値を先に記録します。
@@ -226,7 +231,7 @@ function Install-Component {
                 $Outcome.RecordFailed = $true
                 throw "Failed to save the installation record"
             }
-            Set-ComponentEnvVars -Values $appliedEnvVars
+            if (-not $SkipRegistration) { Set-ComponentEnvVars -Values $appliedEnvVars }
         } catch {
             Write-Host "    Error: Failed to configure runtime environment: $($_.Exception.Message)" -ForegroundColor Red
             if (-not $isNpmInstall) {
@@ -257,9 +262,11 @@ function Install-Component {
         -PathDirs $pathDirs `
         -EnvVars $appliedEnvVars
 
-    Write-Host ""
-    Write-Host "  PATH を更新中..."
-    Sync-ComponentManagerPath -InstallDir $InstallDir -Packages $Packages -Manifest $Manifest
+    if (-not $SkipRegistration) {
+        Write-Host ""
+        Write-Host "  PATH を更新中..."
+        Sync-ComponentManagerPath -InstallDir $InstallDir -Packages $Packages -Manifest $Manifest
+    }
 
     Invoke-PackageLifecycleScripts `
         -PackageConfig $pkg `
@@ -323,6 +330,7 @@ function Get-ComponentPlacementPaths {
 
 # コンポーネントの再インストール (更新) を実行します。途中で止まった部品の続きにも使います。
 # 失敗した場合は、記録に「作業中」の印を残して $false を返します。npm の部品の配布物を取得できない場合は、何も変えません。
+# SkipRegistration の意味は、Install-Component と同じです。
 function Update-Component {
     param(
         [string]$ShortName,
@@ -330,7 +338,8 @@ function Update-Component {
         [string]$InstallDir,
         [string]$ScriptDir,
         [hashtable]$Manifest,
-        # 呼び出し元へ失敗の種類と理由を返します (削除の失敗は RemovalFailed、記録の保存の失敗は RecordFailed、導入の失敗の理由は FailureMessage)。
+        [switch]$SkipRegistration,
+        # 呼び出し元へ失敗の種類と理由を返します (削除の失敗は RemovalFailed、記録の保存の失敗は RecordFailed、導入の失敗の理由は FailureMessage、配布物を使えない理由は SourceFailure)。
         [hashtable]$Outcome = @{}
     )
 
@@ -374,8 +383,10 @@ function Update-Component {
     }
 
     # 導入が終わるまで、PATH から外します。
-    Write-Host "  PATH を更新中..."
-    Sync-ComponentManagerPath -InstallDir $InstallDir -Packages $Packages -Manifest $Manifest
+    if (-not $SkipRegistration) {
+        Write-Host "  PATH を更新中..."
+        Sync-ComponentManagerPath -InstallDir $InstallDir -Packages $Packages -Manifest $Manifest
+    }
 
     # コンポーネントを再インストールします。
     $result = Install-Component `
@@ -386,6 +397,7 @@ function Update-Component {
         -Manifest $Manifest `
         -SkipDeps `
         -Reinstall `
+        -SkipRegistration:$SkipRegistration `
         -Outcome $Outcome
 
     return $result
