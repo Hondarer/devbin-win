@@ -770,6 +770,8 @@
             ShortName = "opencppcoverage"
             MenuGroup = "品質・計測"
             Version = "0.9.9.0"
+            # 版は同じで、配置の処理や定義だけを変えたときに 1 増やします。版を上げたら消します。
+            Revision = 1
             ArchivePattern = "OpenCppCoverageSetup-x64-.*\.exe$"
             ExtractStrategy = "InnoSetup"
             ExtractPath = "app"

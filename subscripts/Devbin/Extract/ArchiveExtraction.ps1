@@ -175,8 +175,10 @@ function Copy-ComponentFile {
     }
 }
 
-# 展開したディレクトリの配下のファイルを、相対パスを保って配置先へコピー (空ディレクトリは作成しない)
+# 展開したディレクトリの配下のファイルを、相対パスを保って配置先へコピー
 # FilePattern はファイル名の正規表現、RenameFiles はファイル名の置き換え、Flatten は配置先の直下への配置の指定です。
+# FilePattern も Flatten も指定しない場合は、配布物の構成をそのまま写すため、空のディレクトリも作成します。
+# OpenCppCoverage の Plugins\Exporter のように、空のディレクトリがないと起動できない部品があるためです。
 # ReplaceDirectories (配置先からの相対パス) は、写す前に、以前の中身を残さず取り除くディレクトリです。
 # 対象のファイルが 1 つもなければ、部品を使えないため例外にします。戻り値: 配置したファイルの相対パス
 function Copy-ExtractedFiles {
@@ -191,8 +193,8 @@ function Copy-ExtractedFiles {
     )
 
     $sourceRoot = (Resolve-Path -LiteralPath $SourceDir -ErrorAction Stop).ProviderPath
-    $files = @(Get-ChildItem -LiteralPath $sourceRoot -Recurse -File -ErrorAction Stop |
-        Where-Object { -not $FilePattern -or $_.Name -match $FilePattern })
+    $items = @(Get-ChildItem -LiteralPath $sourceRoot -Recurse -ErrorAction Stop)
+    $files = @($items | Where-Object { -not $_.PSIsContainer -and (-not $FilePattern -or $_.Name -match $FilePattern) })
     if ($files.Count -eq 0) {
         throw "No file to install was found in '$SourceDir' (FilePattern: '$FilePattern')"
     }
@@ -208,9 +210,26 @@ function Copy-ExtractedFiles {
         $relativePath
     })
     $destinationPaths = @($relativePaths | ForEach-Object { Join-Path $DestinationDir $_ })
+
+    # 配下にファイルが 1 つもないディレクトリです。ファイルのあるディレクトリは、ファイルを写すときに作ります。
+    $emptyDirectories = @(if (-not $FilePattern -and -not $Flatten) {
+        $parentDirectories = @{}
+        foreach ($file in $files) {
+            # 長いパスで例外になる .NET Framework の Path と FileInfo.DirectoryName は使いません。
+            $directory = $file.FullName
+            while ($true) {
+                $directory = $directory.Substring(0, $directory.LastIndexOfAny([char[]]@('\', '/')))
+                if ($directory.Length -le $sourceRoot.Length -or $parentDirectories.ContainsKey($directory)) { break }
+                $parentDirectories[$directory] = $true
+            }
+        }
+        $items | Where-Object { $_.PSIsContainer -and -not $parentDirectories.ContainsKey($_.FullName) } |
+            ForEach-Object { Join-Path $DestinationDir $_.FullName.Substring($sourceRoot.Length).TrimStart('\', '/') }
+    })
+
     if ($ReplaceDirectories.Count -gt 0) {
         # 取り除いた後では、リンクがあったことが分かりません。
-        Assert-ComponentPlacementPaths -Paths $destinationPaths
+        Assert-ComponentPlacementPaths -Paths ($destinationPaths + $emptyDirectories)
         foreach ($directory in $ReplaceDirectories) {
             $directoryPath = Join-Path $DestinationDir $directory
             if (-not (Test-Path -LiteralPath $directoryPath)) { continue }
@@ -218,8 +237,15 @@ function Copy-ExtractedFiles {
             if (-not $removal.Success) { throw $removal.ErrorMessage }
         }
     }
-    Register-ComponentPlacement -Paths $destinationPaths
+    Register-ComponentPlacement -Paths $destinationPaths -EmptyDirectories $emptyDirectories
 
+    foreach ($directory in $emptyDirectories) {
+        if ($UseLongPath) {
+            if (-not (New-LongPathDirectory -Path $directory)) { throw "Failed to create '$directory'" }
+        } elseif (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+            New-Item -ItemType Directory -Path $directory -Force -ErrorAction Stop | Out-Null
+        }
+    }
     for ($i = 0; $i -lt $files.Count; $i++) {
         Copy-ComponentFile -SourcePath $files[$i].FullName -DestinationPath $destinationPaths[$i] -UseLongPath:$UseLongPath
         $relativePaths[$i]

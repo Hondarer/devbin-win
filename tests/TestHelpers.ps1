@@ -137,7 +137,7 @@ function New-TestManifestEntry {
     }
 }
 
-# テスト用の ZIP アーカイブを生成します (指定の相対パスに空ファイルを作成して圧縮)。
+# テスト用の ZIP アーカイブを生成します (指定の相対パスにファイルを作成して圧縮)。末尾が「\」の項目は、空のフォルダーにします。
 function New-TestArchive {
     param(
         [string]$Path,
@@ -148,6 +148,10 @@ function New-TestArchive {
     try {
         foreach ($entry in $Entries) {
             $full = Join-Path $stagingDir $entry
+            if ($entry.EndsWith("\")) {
+                New-Item -ItemType Directory -Path $full -Force | Out-Null
+                continue
+            }
             $parent = Split-Path $full -Parent
             if ($parent -and -not (Test-Path $parent)) {
                 New-Item -ItemType Directory -Path $parent -Force | Out-Null

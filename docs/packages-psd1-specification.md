@@ -603,7 +603,7 @@ ZIP を展開後、指定されたディレクトリ名で配置します。
 - `TargetDirectory` (必須): ターゲットディレクトリ名
 - `ArchiveIncludePaths` (オプション): ZIP から取り出すパスの配列。配布物のうち、一部のファイルだけを使う場合に指定します。省略時はすべてを展開します。詳細は [TargetDirectory 戦略](./extract-strategies-specification.md#targetdirectory-戦略) を参照してください
 - `FilePattern` (オプション): 配置するファイル名の正規表現。省略時はすべてのファイル
-- `Flatten` (オプション): サブディレクトリのファイルも、ターゲットディレクトリの直下へ配置 (ブール値)
+- `Flatten` (オプション): サブディレクトリのファイルも、ターゲットディレクトリの直下へ配置 (ブール値)。`FilePattern` も `Flatten` も指定しない場合は、配布物にある空のフォルダーも作ります
 - `UseLongPathSupport` (オプション): 長いパス対応を有効化 (ブール値)
 - `PostSetupScript` (オプション): 後処理スクリプトのファイル名 (subscripts/config/templates 内)。利用者のファイルがあり得るため、不要なファイルはスクリプトで消さず、`FilePattern` で除いてください。0 以外の終了コードは、コンポーネントの導入の失敗として扱います。コンポーネントを使えなくなる失敗では 0 以外を返し、使用に影響しない失敗は警告だけにします
 - `PostExtract` (オプション): 後処理の定義
@@ -818,6 +818,8 @@ innoextract を使用して Inno Setup インストーラを解凍します。
 **追加パラメーター**:
 - `ExtractPath` (必須): 解凍後に抽出するサブディレクトリのパス
 - `TargetDirectory` (必須): 配置先のディレクトリ名 (bin からの相対パス)
+
+配布物にある空のフォルダーも作ります。詳細は [展開戦略仕様書](./extract-strategies-specification.md#空のフォルダーの扱い) を参照してください。
 
 **依存関係**: innoextract パッケージが先にインストールされている必要があります。
 

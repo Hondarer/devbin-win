@@ -305,6 +305,14 @@ Describe "packages.psd1" {
         }
     }
 
+    It "opencppcoverage は、空のフォルダーを導入済みの環境にも作るよう、改訂番号を持つ" {
+        $coverage = $packages | Where-Object { $_.ShortName -eq "opencppcoverage" }
+        $coverage.Version | Should Be "0.9.9.0"
+        $coverage.Revision | Should Be 1
+        # 空のフォルダーは、配布物の構成をそのまま写す場合だけ作ります。
+        $coverage.ContainsKey("FilePattern") | Should Be $false
+    }
+
     It "nasm は bin 直下へ 3.02 の実行ファイルを置く" {
         $nasm = $packages | Where-Object { $_.ShortName -eq "nasm" }
         $nasm.ExtractStrategy | Should Be "Subdirectory"

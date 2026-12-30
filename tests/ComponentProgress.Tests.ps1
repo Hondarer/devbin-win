@@ -73,13 +73,16 @@ Describe "途中で強制的に終了した場合の続き" {
         $state = $global:DevbinTestRun.State
         $files = Get-ChildItem -LiteralPath $state -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($state.Length + 1) -replace '/', '\' } |
             Where-Object { $_ -notmatch "^bin\\packages\\|^environment\.txt$|manifest\.json$" } | Join-SortedText
+        # 配布物の空のフォルダー (名前は empty か exporter) です。
+        $emptyDirectories = Get-ChildItem -LiteralPath $state -Recurse -Directory -Force | Where-Object { $_.Name -in @("empty", "exporter") } |
+            ForEach-Object { $_.FullName.Substring($state.Length + 1) -replace '/', '\' } | Join-SortedText
         $environment = Get-TestEnvironment
         $components = (Read-Manifest -InstallDir (Join-Path $state "bin")).components
         $records = $components.Keys | ForEach-Object {
             $record = $components[$_]
-            "$_ $($record.version) $($record.archiveFile) [$($record.files | Join-SortedText)] [$($record.envVars.Keys | Join-SortedText)] $($record.inProgress)"
+            "$_ $($record.version) $($record.archiveFile) [$($record.files | Join-SortedText)] [$($record.emptyDirectories | Join-SortedText)] [$($record.envVars.Keys | Join-SortedText)] $($record.inProgress)"
         } | Join-SortedText
-        return "files: $files`nenvironment: $($environment.Keys | ForEach-Object { "$_=$($environment[$_])" } | Join-SortedText)`nrecords: $records"
+        return "files: $files`nempty directories: $emptyDirectories`nenvironment: $($environment.Keys | ForEach-Object { "$_=$($environment[$_])" } | Join-SortedText)`nrecords: $records"
     }
 
     function New-TestProgressState {
@@ -168,11 +171,11 @@ Describe "途中で強制的に終了した場合の続き" {
     $python = New-TestPackage -ShortName "python" -DetectFiles @("python3\python.exe") -Extra @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "python3" }
     $pipPackage = New-TestPackage -ShortName "demo" -DependsOn @("python") -DetectFiles @("python3\Scripts\demo.exe") -Extra @{ ExtractStrategy = "PipInstall"; PipPackage = "demo" }
     $cases = @(
-        @{ Title = "導入先の直下に置く部品"; Names = @("demo"); Archives = @{ demo = @("a\a1.dll", "a\a2.dll", "demo.exe", "readme.txt") }
+        @{ Title = "導入先の直下に置く部品"; Names = @("demo"); Archives = @{ demo = @("a\a1.dll", "a\a2.dll", "demo.exe", "readme.txt", "a\empty\", "plugins\exporter\") }
             Packages = @(New-TestPackage -ShortName "demo" -DetectFiles @("demo.exe") -Extra @{ EnvVars = @{ DEMO_HOME = "a" } }) },
         @{ Title = "専用のフォルダーに置く部品"; Names = @("demo"); Archives = @{ demo = @("demo.exe", "lib\a.txt", "lib\b.txt") }
             Packages = @(New-TestPackage -ShortName "demo" -DetectFiles @("tool\demo.exe") -Extra @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "tool"; EnvVars = @{ DEMO_HOME = "tool" } }) },
-        @{ Title = "利用者のファイルがあるフォルダーに置く部品"; Names = @("demo"); Archives = @{ demo = @("demo.exe", "lib\a.txt", "lib\b.txt") }; UserFiles = @("tool\user.txt", "tool\lib\user.txt")
+        @{ Title = "利用者のファイルがあるフォルダーに置く部品"; Names = @("demo"); Archives = @{ demo = @("demo.exe", "lib\a.txt", "lib\b.txt", "lib\empty\", "plugins\exporter\") }; UserFiles = @("tool\user.txt", "tool\lib\user.txt")
             Packages = @(New-TestPackage -ShortName "demo" -DetectFiles @("tool\demo.exe") -Extra @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "tool" }) },
         @{ Title = "pip で導入する部品"; Names = @("demo"); UserFiles = @("python3\python.exe", "python3\user.py"); Records = @{ python = @("python3") }
             Packages = @($python, $pipPackage) },
