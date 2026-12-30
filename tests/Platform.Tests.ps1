@@ -197,12 +197,17 @@ Describe "Get-DevbinHomePlan" {
     }
 
     It "既に設定されている環境変数は計画に入れない" {
-        $plan = Get-DevbinHomePlan
-        $planned = @($plan.EnvVars | ForEach-Object { $_.Name })
+        InModuleScope Devbin {
+            Mock Get-DevbinUserEnvironmentValue { return $null }
+            $allNames = @((Get-DevbinHomePlan).EnvVars | ForEach-Object { $_.Name })
 
-        foreach ($name in $planned) {
-            $current = [Environment]::GetEnvironmentVariable($name, "User")
-            [string]::IsNullOrWhiteSpace($current) | Should Be $true
+            Mock Get-DevbinUserEnvironmentValue { return "C:\existing" } -ParameterFilter { $Name -eq "HOME" -or $Name -eq "XDG_DATA_HOME" }
+            $planned = @((Get-DevbinHomePlan).EnvVars | ForEach-Object { $_.Name })
+
+            ($allNames -contains "HOME") | Should Be $true
+            ($allNames -contains "XDG_DATA_HOME") | Should Be $true
+            $expected = @($allNames | Where-Object { $_ -ne "HOME" -and $_ -ne "XDG_DATA_HOME" })
+            ($planned -join ",") | Should Be ($expected -join ",")
         }
     }
 }
