@@ -86,6 +86,8 @@ function Start-ComponentPlacement {
 
     $componentData = $Manifest.components[$ShortName]
     $componentData.files = $files
+    # 利用者のファイルなどが入っていて、前の導入の分を取り除けなかったディレクトリは、次の削除で取り除けるよう残します。
+    $componentData.emptyDirectories = @($componentData.emptyDirectories | Where-Object { $_ -and (Resolve-ExistingPath -Path (Join-Path $InstallDir $_)) })
     if ($null -ne $existingFiles) {
         $componentData.placementDirectory = $Directory
         $componentData.existingFiles = $existingFiles
@@ -114,11 +116,15 @@ function Assert-ComponentPlacementPaths {
 }
 
 # 導入の途中の部品がこれから置くファイル (絶対パス) を、記録へ加えて保存します。導入先の外のファイルと、すでにあるファイルは加えません。
+# EmptyDirectories には、空のまま作るディレクトリを指定します。files のディレクトリは中身ごと削除するため、分けて emptyDirectories へ加えます。
 # リンクの先に置くことになる場合は、例外を発生させます (Assert-ComponentPlacementPaths)。
 function Register-ComponentPlacement {
-    param([string[]]$Paths)
+    param(
+        [string[]]$Paths,
+        [string[]]$EmptyDirectories = @()
+    )
 
-    Assert-ComponentPlacementPaths -Paths $Paths
+    Assert-ComponentPlacementPaths -Paths (@($Paths) + @($EmptyDirectories))
 
     $placement = $script:ComponentPlacement
     if (-not $placement) { return }
@@ -126,16 +132,20 @@ function Register-ComponentPlacement {
     $componentData = $placement.Manifest.components[$placement.ShortName]
     $recorded = ConvertTo-ComponentPathSet -Paths @($componentData.files)
     $prefix = ($placement.InstallDir -replace '/', '\').TrimEnd('\') + '\'
-    $newFiles = @(foreach ($path in $Paths) {
-        if (-not ($path -replace '/', '\').StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
-        $relativePath = $path.Substring($prefix.Length).TrimStart('\', '/')
-        if ($relativePath -and -not (Test-ComponentPathCovered -Path $relativePath -PathSet $recorded) -and -not (Resolve-ExistingPath -Path $path)) {
-            $relativePath
+    $getNewPaths = {
+        param([string[]]$Candidates)
+        foreach ($path in $Candidates) {
+            if (-not ($path -replace '/', '\').StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+            $relativePath = $path.Substring($prefix.Length).TrimStart('\', '/')
+            if ($relativePath -and -not (Resolve-ExistingPath -Path $path)) { $relativePath }
         }
-    })
-    if ($newFiles.Count -eq 0) { return }
+    }
+    $newFiles = @(& $getNewPaths $Paths | Where-Object { -not (Test-ComponentPathCovered -Path $_ -PathSet $recorded) })
+    $newDirectories = @(& $getNewPaths $EmptyDirectories)
+    if ($newFiles.Count -eq 0 -and $newDirectories.Count -eq 0) { return }
 
     $componentData.files = @(@($componentData.files) + $newFiles)
+    $componentData.emptyDirectories = @(@($componentData.emptyDirectories | Where-Object { $_ }) + $newDirectories)
     if (-not (Write-Manifest -InstallDir $placement.InstallDir -Manifest $placement.Manifest)) {
         throw "Failed to save the installation record before placing files: $($placement.ShortName)"
     }

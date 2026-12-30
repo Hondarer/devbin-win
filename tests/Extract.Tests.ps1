@@ -302,6 +302,40 @@ Describe "Invoke-ExtractStrategy" {
         }
     }
 
+    It "配布物の構成をそのまま写す場合は、入れ子を含む空のフォルダーも作り、一部のファイルだけを選ぶ場合は作らない" {
+        $entries = @("tool-1\sub\tool.exe", "tool-1\sub\Empty\", "tool-1\Plugins\Exporter\", "tool-1\Plugins\Other\Deep\")
+        $allDirectories = @("Plugins", "Plugins\Exporter", "Plugins\Other", "Plugins\Other\Deep", "sub", "sub\Empty")
+        # 1 番目のフォルダーは、配布物の中身を写す先です。
+        $cases = @(
+            @{ Title = "Standard"; Root = "."; Extra = @{}; Expected = $allDirectories },
+            @{ Title = "Subdirectory"; Root = "."; Extra = @{ ExtractStrategy = "Subdirectory"; ExtractPath = "Plugins" }; Entries = @("tool-1\Plugins\a.txt"); Expected = @("Exporter", "Other", "Other\Deep") },
+            @{ Title = "SubdirectoryToTarget"; Root = "tool"; Extra = @{ ExtractStrategy = "SubdirectoryToTarget"; ExtractPath = ""; TargetDirectory = "tool" }; Expected = $allDirectories },
+            @{ Title = "VersionNormalized"; Root = "tool-1"; Extra = @{ ExtractStrategy = "VersionNormalized"; VersionPattern = "^tool-(\d+)$"; TargetDirectory = "tool-{0}" }; Expected = $allDirectories },
+            @{ Title = "TargetDirectory"; Root = "tool\tool-1"; Extra = @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "tool" }; Expected = $allDirectories },
+            @{ Title = "FilePattern"; Root = "."; Extra = @{ ExtractStrategy = "Subdirectory"; ExtractPath = ""; FilePattern = "\.exe$" }; Expected = @("sub") },
+            @{ Title = "Flatten"; Root = "tool"; Extra = @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "tool"; Flatten = $true }; Expected = @() }
+        )
+        if ($env:OS -eq "Windows_NT") {
+            $cases += @{ Title = "UseLongPathSupport"; Root = "tool\tool-1"; Extra = @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "tool"; UseLongPathSupport = $true }; Expected = $allDirectories }
+        }
+        foreach ($case in $cases) {
+            $workDir = New-TestDirectory
+            try {
+                $archive = Join-Path $workDir "tool.zip"
+                New-TestArchive -Path $archive -Entries @($entries + @($case.Entries | Where-Object { $_ }))
+                $binDir = Join-Path $workDir "bin"
+                Invoke-ExtractStrategy -PackageConfig (New-TestPackage -ShortName "tool" -Extra $case.Extra) -ArchiveFile $archive -BinDir $binDir `
+                    -ScriptDir "C:\nonexistent" -TempDir (Join-Path $workDir "temp") | Should Be $true
+
+                $rootPath = (Get-Item -LiteralPath (Join-Path $binDir $case.Root)).FullName.TrimEnd('\', '/')
+                $directories = @(Get-ChildItem -LiteralPath $rootPath -Recurse -Directory | ForEach-Object { $_.FullName.Substring($rootPath.Length + 1) -replace '/', '\' } | Join-SortedText)
+                "$($case.Title): $directories" | Should Be "$($case.Title): $($case.Expected | Join-SortedText)"
+            } finally {
+                Remove-TestDirectory -Path $workDir
+            }
+        }
+    }
+
     It "使用中のファイルへコピーできなければ、どの展開の方法でも失敗として返す" {
         $workDir = New-TestDirectory
         $lockedFile = $null
@@ -433,6 +467,7 @@ Describe "Invoke-ExtractStrategy" {
             $global:DevbinTestNewFile = Join-Path $workDir "temp\app\sub\tool.exe"
             Mock Start-Process -ModuleName Devbin {
                 New-Item -ItemType File -Path $global:DevbinTestNewFile -Value "new" -Force | Out-Null
+                New-Item -ItemType Directory -Path (Join-Path (Split-Path (Split-Path $global:DevbinTestNewFile)) "Plugins\Exporter") -Force | Out-Null
                 return [PSCustomObject]@{ ExitCode = 0 }
             }
             $pkg = New-TestPackage -ShortName "tool" -Extra @{ ExtractStrategy = "InnoSetup"; ExtractPath = "app"; TargetDirectory = "tool" }
@@ -446,6 +481,8 @@ Describe "Invoke-ExtractStrategy" {
             Invoke-ExtractStrategy @arguments | Should Be $true
             Get-Content -LiteralPath $lockedFile | Should Be "new"
             Test-Path -LiteralPath $userFile | Should Be $true
+            # OpenCppCoverage は、配布物にある空のフォルダー Plugins\Exporter がないと起動できません。
+            Test-Path -LiteralPath (Join-Path $binDir "tool\Plugins\Exporter") -PathType Container | Should Be $true
         } finally {
             if ($lock) { $lock.Dispose() }
             Remove-Variable -Name DevbinTestNewFile -Scope Global -ErrorAction SilentlyContinue

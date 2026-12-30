@@ -234,6 +234,7 @@ PATH、環境変数、ファイル、一時領域、アンインストールな�
       "revision": 0,
       "archiveFile": "node-v26.15.1-win-x64.zip",
       "files": ["node.exe", "npm.cmd"],
+      "emptyDirectories": [],
       "pathDirs": [],
       "envVars": {}
     }
@@ -243,6 +244,10 @@ PATH、環境変数、ファイル、一時領域、アンインストールな�
 
 `revision` は、導入した時の定義の改訂番号 (`Revision`) です。
 項目がない記録は `0` とみなします。マニフェストが存在しない環境から生成した記録も、どの改訂の内容か分からないため `0` とします。
+
+`emptyDirectories` は、部品が空のまま作ったフォルダーです。
+`files` に記録したフォルダーは、中身ごとその部品のものとして削除します。`emptyDirectories` のフォルダーは、利用者やほかの部品のファイル、リンクが入っていれば残すため、分けて記録します。
+導入の前からあったフォルダーは記録しません。項目がない記録は、空とみなします。
 
 ### 主要関数
 
@@ -284,13 +289,14 @@ PATH、環境変数、ファイル、一時領域、アンインストールな�
 |------|------|
 | inProgress | 「作業中」の印 (`true`)。終わった部品の記録にはない |
 | files | 途中で止まった場合に削除するファイルとディレクトリ。削除の前は元の一覧、導入の間は置いたファイルとこれから置くファイル |
+| emptyDirectories | 途中で止まった場合に、ファイルが入っていなければ削除するフォルダー。作る前に記録する |
 | envVars | 設定する環境変数。設定の前に記録する |
 | placementDirectory | 置くファイルが前もって分からない処理 (pip、インストーラーなど) が、部品だけのものではないディレクトリへ置く場合の、そのディレクトリ |
 | existingFiles | `placementDirectory` に、導入の前からあるファイル。ほかの部品の記録にあるものは含めない |
 
 - `Start-ComponentChange`: 印を付けて保存します。保存できない場合は、メモリー上の記録も元に戻し、部品を変えずに中止します。
 - `Start-ComponentPlacement`: ファイルを置く前に、置く場所を記録します。`TargetDirectory` が導入の前にないか空なら、ディレクトリを `files` に記録します。
-- `Register-ComponentPlacement`: アーカイブから写す処理などが、写す前に、置くファイルを `files` へ加えます。置く場所がリンクの先になる場合は、何も置かずに例外を発生させます (`Assert-ComponentPlacementPaths`)。`Start-ComponentPlacement` も、置く先のディレクトリを同じように確かめます。
+- `Register-ComponentPlacement`: アーカイブから写す処理などが、写す前に、置くファイルを `files` へ、空のまま作るフォルダーを `emptyDirectories` へ加えます。置く場所がリンクの先になる場合は、何も置かずに例外を発生させます (`Assert-ComponentPlacementPaths`)。`Start-ComponentPlacement` も、置く先のディレクトリを同じように確かめます。
 - `Get-ComponentPlacedFiles`: 部品が置いたファイルを、`files` と、`placementDirectory` の中で増えたファイルから求めます。導入の成功の記録、失敗の後片付け、途中で止まった部品の続きのどれも、この範囲だけを対象にします。導入の間に、利用者などが `bin` のほかの場所へ置いたファイルは、記録も削除もしません。
 - `Resolve-InterruptedComponentFiles`: メニューを開いてマニフェストを読み込んだ直後に、`placementDirectory` に増えたファイルを `files` へ加え、`placementDirectory` を消して保存します。範囲を 1 度だけ求めるため、その後に利用者が加えたファイルは対象になりません。調べられない場合と保存できない場合は、理由を表示し、メニューを開き直すまで、その部品の変更を始めません。
 
@@ -326,6 +332,7 @@ UI は計画の表示と確認のみを行い、依存解決やマニフェス�
 - `Get-ComponentEnvVarValues`: `EnvVars` と `EnvVarIsLiteral` から実際に設定する値を算出します。設定側と削除側で同一の値を参照するよう、計算ロジックを一元化しています。
 - `Get-ComponentRecordedFiles`: 部品のものとして記録するファイルとディレクトリの一覧を返します。ファイル一覧のないレガシー導入は、`DetectFiles` を消した後も続きから削除できるよう、`Get-ComponentRemovalTargets` の対象を返します。
 - `Get-ComponentRemovalTargets`: マニフェストのファイル一覧または `DetectFiles` に基づいて、削除するファイルとディレクトリを列挙します。変更を始める前の使用中の確認と、実際の削除の両方で使い、範囲がずれないようにします。他のコンポーネントが参照しているファイルとディレクトリは含めません。ファイル一覧があるか、途中で止まった部品であれば、一覧にあるものだけを対象にします。`TargetDirectory` のディレクトリも、一覧になければ利用者のものである可能性があるため、対象にしません。ファイル一覧のないレガシー導入は、`TargetDirectory` または `DetectFiles` のルート ディレクトリごと対象にします。ただし、`DetectFiles` のファイルがあるか、記録の `PathDirs` が配下を指すディレクトリに限ります。`PipInstall` のルート ディレクトリは Python のものなので対象にせず、`DetectFiles` と、pip の導入の記録 (`.dist-info`) だけを対象にします。
+- `Remove-ComponentEmptyDirectories`: 記録の `emptyDirectories` のフォルダーを削除します。ファイルかリンクが 1 つでも入っているフォルダーと、途中のフォルダーがリンクに置き換えられたものは残します。アンインストール、再インストール、廃止した部品の削除、導入の失敗の後片付けで使います。
 - `Remove-ComponentInstalledFiles`: `Get-ComponentRemovalTargets` の対象を削除します。1 つでも削除できなければ、その時点で止めて `$false` を返します。ファイル一覧で削除した場合、ルート ディレクトリはファイルもリンクも残っていないときだけ削除します。`node_modules` には、利用者が `npm -g` で導入したパッケージや `npm link` で作ったリンクなど、どのコンポーネントの記録にもないものが残ることがあるためです。
 
 - `New-ComponentChangePlan`: 定義、現在の状態、選択内容から操作順序の計画を生成します。導入は依存先から、削除は依存元から並べ、残存するパッケージが必要とする依存先は削除対象から除外します。依存関係の欠落や循環は計画生成の段階で失敗として返します。
@@ -409,7 +416,7 @@ npm または pip が動かず、Node.js または Python を同じ計画で導�
 - 展開した後の処理: 導入後の設定のスクリプト (`PostSetupScript`) と `pip install` が、0 以外の終了コードを返した場合が対象です。`PostSetupScript` は、必要なファイルがない場合にも 0 以外を返します。PowerShell 7 のアイコンのように、使用に影響しない失敗は警告だけにします。
 - 外部のコマンドの成否は、終了コードだけで判定します。標準エラーへの出力は失敗とみなしません。`Invoke-ExternalCommand` で実行し、出力を画面へ送って、戻り値に混ぜません。
 - 展開した後の処理の失敗では、結果の `Message` に、失敗したスクリプトの名前かコマンドと、終了コードを示します。
-- 展開を含む導入の途中で失敗した場合は、今回置いたファイルを削除します (`Remove-IncompleteComponentFiles`)。対象は `Get-ComponentPlacedFiles` の範囲だけです。導入の前からあったファイルと、導入の間にほかの場所へ増えたファイルは残します。削除できなかったファイルは、マニフェストの `files` に残します。今回登録したフォントの登録も解除します。`NpmInstall` のファイルは npm が管理するため、対象に含めません。
+- 展開を含む導入の途中で失敗した場合は、今回置いたファイルを削除します (`Remove-IncompleteComponentFiles`)。対象は、`Get-ComponentPlacedFiles` の範囲と、`emptyDirectories` のフォルダーだけです。導入の前からあったファイルと、導入の間にほかの場所へ増えたファイルは残します。削除できなかったファイルは、マニフェストの `files` に残します。今回登録したフォントの登録も解除します。`NpmInstall` のファイルは npm が管理するため、対象に含めません。
 - マニフェストには「作業中」の印が残り、状態は `Broken` になります。次の適用で、残ったファイルを削除してから、もう一度導入します。
 
 `PostInstallScripts` と `PostUninstallScripts` の失敗は、警告だけにします。

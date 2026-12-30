@@ -44,6 +44,8 @@ function Read-Manifest {
                 revision    = [int]($comp.revision -as [int])
                 archiveFile = $comp.archiveFile
                 files = @($comp.files)
+                # 項目のない記録は、空とみなします。
+                emptyDirectories = @($comp.emptyDirectories | Where-Object { $_ })
                 pathDirs = @($comp.pathDirs)
                 envVars = @{}
             }
@@ -123,6 +125,8 @@ function Add-ComponentToManifest {
         [int]$Revision = 0,
         [string]$ArchiveFile,
         [string[]]$Files,
+        # 空のまま作ったディレクトリ。利用者のファイルなどが入っていれば残すため、中身ごと削除する Files と分けます。
+        [string[]]$EmptyDirectories = @(),
         [string[]]$PathDirs,
         [hashtable]$EnvVars = @{}
     )
@@ -133,6 +137,7 @@ function Add-ComponentToManifest {
         revision    = $Revision
         archiveFile = $ArchiveFile
         files = $Files
+        emptyDirectories = $EmptyDirectories
         pathDirs = $PathDirs
         envVars = $EnvVars
     }

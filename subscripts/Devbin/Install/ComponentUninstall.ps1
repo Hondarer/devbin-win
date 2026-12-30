@@ -234,6 +234,7 @@ function Remove-RetiredComponent {
         return $false
     }
 
+    Remove-ComponentEmptyDirectories -InstallDir $InstallDir -Directories $componentData.emptyDirectories
     Remove-EmptyRootDirectories -InstallDir $InstallDir -Paths $removalPaths
 
     # 値が記録のままで、ほかの部品の記録にない環境変数だけを削除します。

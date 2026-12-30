@@ -256,6 +256,7 @@ function Install-Component {
         -Revision (Get-PackageRevision -PackageConfig $pkg) `
         -ArchiveFile $archiveFileName `
         -Files $installedFiles `
+        -EmptyDirectories @($Manifest.components[$ShortName].emptyDirectories | Where-Object { $_ }) `
         -PathDirs $pathDirs `
         -EnvVars $appliedEnvVars
 

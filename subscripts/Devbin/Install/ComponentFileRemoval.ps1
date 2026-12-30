@@ -258,6 +258,23 @@ function Remove-EmptyRootDirectories {
     }
 }
 
+# 部品が空のまま作ったディレクトリ (導入の記録の emptyDirectories) を削除します。
+# 利用者やほかの部品のファイル、リンクが 1 つでも入っているものと、途中のディレクトリがリンクに置き換えられたものは残します。
+function Remove-ComponentEmptyDirectories {
+    param(
+        [string]$InstallDir,
+        [string[]]$Directories
+    )
+
+    foreach ($directory in @($Directories | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
+        $path = Join-Path $InstallDir $directory
+        if (-not (Resolve-ExistingPath -Path $path) -or (Get-PathLinks -RootPath $InstallDir -Paths @($path))) { continue }
+        if ((Remove-DirectoryTree -Path $path -OnlyIfEmpty).Success) {
+            Write-Host "    Removed directory: $directory"
+        }
+    }
+}
+
 # 導入の途中で失敗した部品が置いたファイルを削除します。適用し直すと最初から導入できるようにするためです。
 # 対象は Get-ComponentPlacedFiles の範囲だけです。削除できないファイルがあれば、画面に示し、次の適用で消せるよう記録に残します。
 function Remove-IncompleteComponentFiles {
@@ -278,10 +295,12 @@ function Remove-IncompleteComponentFiles {
     $componentData.files = @()
     $componentData.Remove("placementDirectory")
     $componentData.Remove("existingFiles")
-    if ($files.Count -eq 0) { return }
+    $emptyDirectories = @($componentData.emptyDirectories | Where-Object { $_ })
+    if ($files.Count -eq 0 -and $emptyDirectories.Count -eq 0) { return }
     Write-Host "  導入の途中のファイルを削除中..."
     Remove-FontRegistrationsPointingToPath -Path @($files | ForEach-Object { Join-Path $InstallDir $_ })
     $componentData.files = @($files | Where-Object { -not (Remove-ComponentPath -Path (Join-Path $InstallDir $_) -Name $_ -Quiet) })
+    Remove-ComponentEmptyDirectories -InstallDir $InstallDir -Directories $emptyDirectories
     Remove-EmptyRootDirectories -InstallDir $InstallDir -Paths $files
 }
 
@@ -321,6 +340,9 @@ function Remove-ComponentInstalledFiles {
     }
 
     if (-not (Test-ComponentOfficialRooted -PackageConfig $PackageConfig)) {
+        if ($Manifest.components.ContainsKey($ShortName)) {
+            Remove-ComponentEmptyDirectories -InstallDir $InstallDir -Directories $Manifest.components[$ShortName].emptyDirectories
+        }
         Remove-EmptyRootDirectories -InstallDir $InstallDir -Paths $Files
     }
     return $true

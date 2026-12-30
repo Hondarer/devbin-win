@@ -386,6 +386,119 @@ Describe "bin に利用者のファイルやリンクがある場合の更新と
         }
     }
 
+    # 空のフォルダーを調べるテストで使います。
+    $emptyEntries = @("cmake-2\bin\cmake.exe", "cmake-2\bin\empty\", "cmake-2\plugins\exporter\", "cmake-2\plugins\other\deep\")
+
+    function Get-TestDirectoryList {
+        param([string]$Path)
+        $rootPath = (Get-Item -LiteralPath $Path).FullName
+        return (Get-ChildItem -LiteralPath $rootPath -Recurse -Directory -Force | ForEach-Object { $_.FullName.Substring($rootPath.Length + 1) -replace '/', '\' } | Join-SortedText)
+    }
+
+    It "空のフォルダーを記録し、更新で作り直し、選択を外すか廃止すると残さない。前からあったフォルダーは記録しない" {
+        foreach ($action in @("Uninstall", "Retire")) {
+            $fixture = New-TestUserFixture
+            try {
+                $installDir = $fixture.InstallDir
+                New-TestFiles -Directory $installDir -Names @("cmake\user.txt")
+                New-Item -ItemType Directory -Path (Join-Path $installDir "cmake\plugins\other") -Force | Out-Null
+                New-TestArchive -Path (Join-Path $fixture.Root "packages\cmake-2.0.0.zip") -Entries $emptyEntries
+                $packages = @((New-TestCMakePackage -Version "2.0.0"))
+                $manifest = New-TestManifest
+                $common = @{ ShortName = "cmake"; InstallDir = $installDir; Manifest = $manifest }
+
+                Install-Component @common -Packages $packages -ScriptDir $fixture.ScriptDir | Should Be $true
+                $expected = "cmake\bin\empty,cmake\plugins\exporter,cmake\plugins\other\deep"
+                $getRecord = { ($manifest.components["cmake"].emptyDirectories | ForEach-Object { $_ -replace '/', '\' } | Join-SortedText) }
+                & $getRecord | Should Be $expected
+                ($manifest.components["cmake"].files -join ",") -replace '/', '\' | Should Be "cmake\bin\cmake.exe"
+
+                # 保存して読み戻しても同じで、更新の後も同じです。
+                Write-Manifest -InstallDir $installDir -Manifest $manifest | Should Be $true
+                $manifest = Read-Manifest -InstallDir $installDir
+                $common.Manifest = $manifest
+                & $getRecord | Should Be $expected
+                Update-Component @common -Packages $packages -ScriptDir $fixture.ScriptDir | Should Be $true
+                & $getRecord | Should Be $expected
+                Get-TestDirectoryList -Path $installDir | Should Be "cmake,cmake\bin,cmake\bin\empty,cmake\plugins,cmake\plugins\exporter,cmake\plugins\other,cmake\plugins\other\deep"
+
+                if ($action -eq "Uninstall") { Uninstall-Component @common -Packages $packages -Force | Should Be $true } else { Remove-RetiredComponent @common -Packages @() | Should Be $true }
+                foreach ($name in $expected -split ",") { Test-Path -LiteralPath (Join-Path $installDir $name) | Should Be $false }
+                Test-Path -LiteralPath (Join-Path $installDir "cmake\plugins\other") | Should Be $true
+                Get-TestFileList -Path $installDir | Should Match "cmake\\user\.txt$"
+            } finally {
+                Remove-TestDirectory -Path $fixture.Root
+            }
+        }
+    }
+
+    It "空のフォルダーに利用者かほかの部品のファイルがあれば残し、ファイルがなくなれば次の削除で取り除く" {
+        $fixture = New-TestUserFixture
+        try {
+            $installDir = $fixture.InstallDir
+            New-TestFiles -Directory $installDir -Names @("cmake\user.txt")
+            New-TestArchive -Path (Join-Path $fixture.Root "packages\cmake-2.0.0.zip") -Entries $emptyEntries
+            $manifest = New-TestManifest
+            $common = @{ ShortName = "cmake"; Packages = @((New-TestCMakePackage -Version "2.0.0")); InstallDir = $installDir; ScriptDir = $fixture.ScriptDir; Manifest = $manifest }
+            Install-Component @common | Should Be $true
+            New-TestFiles -Directory $installDir -Names @("cmake\plugins\exporter\mine.dll", "cmake\bin\empty\other.dll")
+            $manifest.components["other"] = New-TestManifestEntry -Files @("cmake\bin\empty\other.dll")
+
+            Update-Component @common | Should Be $true
+            Remove-Item -LiteralPath (Join-Path $installDir "cmake\plugins\exporter\mine.dll")
+            Uninstall-Component @common -Force | Should Be $true
+            Get-TestFileList -Path $installDir | Should Be "cmake\bin\empty\other.dll,cmake\user.txt"
+            Get-TestDirectoryList -Path $installDir | Should Be "cmake,cmake\bin,cmake\bin\empty"
+
+            $manifest.components.Remove("other")
+            Install-Component @common | Should Be $true
+            New-TestFiles -Directory $installDir -Names @("cmake\plugins\exporter\mine.dll")
+            Uninstall-Component @common -Force | Should Be $true
+            Get-TestFileList -Path $installDir | Should Be "cmake\bin\empty\other.dll,cmake\plugins\exporter\mine.dll,cmake\user.txt"
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "空のフォルダーの項目がない記録を読み、更新で空のフォルダーを作る" {
+        $fixture = New-TestUserFixture
+        try {
+            $installDir = $fixture.InstallDir
+            New-TestFiles -Directory $installDir -Names @("cmake\bin\cmake.exe")
+            New-TestArchive -Path (Join-Path $fixture.Root "packages\cmake-2.0.0.zip") -Entries $emptyEntries
+            $json = '{"version":1,"components":{"cmake":{"installedAt":"2026-12-29T00:00:00Z","version":"2.0.0","archiveFile":"cmake-2.0.0.zip","files":["cmake"],"pathDirs":[],"envVars":{}}}}'
+            [System.IO.File]::WriteAllText((Get-ManifestPath -InstallDir $installDir), $json)
+            $manifest = Read-Manifest -InstallDir $installDir
+            @($manifest.components["cmake"].emptyDirectories).Count | Should Be 0
+            $common = @{ ShortName = "cmake"; Packages = @((New-TestCMakePackage -Version "2.0.0")); InstallDir = $installDir; ScriptDir = $fixture.ScriptDir; Manifest = $manifest }
+            Update-Component @common | Should Be $true
+            Test-Path -LiteralPath (Join-Path $installDir "cmake\plugins\exporter") -PathType Container | Should Be $true
+            Uninstall-Component @common -Force | Should Be $true
+            Test-Path -LiteralPath (Join-Path $installDir "cmake") | Should Be $false
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
+    It "空のフォルダーの途中がリンクに置き換えられていたら、リンクの先のフォルダーを残す" {
+        $fixture = New-TestUserFixture
+        try {
+            $installDir = $fixture.InstallDir
+            New-TestFiles -Directory $installDir -Names @("cmake\user.txt")
+            New-TestArchive -Path (Join-Path $fixture.Root "packages\cmake-2.0.0.zip") -Entries @("cmake-2\bin\cmake.exe", "cmake-2\plugins\exporter\")
+            $common = @{ ShortName = "cmake"; Packages = @((New-TestCMakePackage -Version "2.0.0")); InstallDir = $installDir; ScriptDir = $fixture.ScriptDir; Manifest = (New-TestManifest) }
+            Install-Component @common | Should Be $true
+            Remove-Item -LiteralPath (Join-Path $installDir "cmake\plugins") -Recurse
+            New-Item -ItemType Directory -Path (Join-Path $fixture.Root "project\exporter") | Out-Null
+            New-TestDirectoryLink -Path (Join-Path $installDir "cmake\plugins") -Target (Join-Path $fixture.Root "project")
+            Uninstall-Component @common -Force | Should Be $true
+            Test-Path -LiteralPath (Join-Path $fixture.Root "project\exporter") | Should Be $true
+            Test-Path -LiteralPath (Join-Path $installDir "cmake\plugins\exporter") | Should Be $true
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
     It "導入の前からあった同じ名前の検出用のファイルも記録し、アンインストールで残さない" {
         $fixture = New-TestUserFixture
         try {
@@ -487,6 +600,25 @@ Describe "bin に利用者のファイルやリンクがある場合の更新と
         })
         ($hits -join ",") | Should Be ""
     }
+
+    Context "導入の途中で失敗した場合" {
+        It "作った空のフォルダーを残さず、前からあったフォルダーと利用者のファイルを残す" {
+            Mock Copy-ComponentFile -ModuleName Devbin { throw "コピーの失敗" }
+            $fixture = New-TestUserFixture
+            try {
+                $installDir = $fixture.InstallDir
+                New-TestFiles -Directory $installDir -Names @("cmake\user.txt")
+                New-Item -ItemType Directory -Path (Join-Path $installDir "cmake\plugins\other") -Force | Out-Null
+                New-TestArchive -Path (Join-Path $fixture.Root "packages\cmake-2.0.0.zip") -Entries $emptyEntries
+                $manifest = New-TestManifest
+                Install-Component -ShortName "cmake" -Packages @((New-TestCMakePackage -Version "2.0.0")) -InstallDir $installDir -ScriptDir $fixture.ScriptDir -Manifest $manifest | Should Be $false
+                Get-TestFileList -Path (Join-Path $installDir "cmake") | Should Be "user.txt"
+                Get-TestDirectoryList -Path $installDir | Should Be "cmake,cmake\bin,cmake\plugins,cmake\plugins\other"
+            } finally {
+                Remove-TestDirectory -Path $fixture.Root
+            }
+        }
+    }
 }
 
 Describe "部品のファイルの場所が、bin の中のリンクの先になる場合" {
@@ -562,6 +694,8 @@ Describe "部品のファイルの場所が、bin の中のリンクの先にな
         @{ Name = "記録したファイルの途中"; Link = "share"; Actions = @("Reinstall", "Uninstall", "Retire"); Fixture = @{ Entries = $standardEntries; RecordedFiles = @("tool.exe", "share\a.txt") } }
         @{ Name = "導入後の設定が失敗する部品"; Link = "share"; Actions = @("Reinstall"); Fixture = @{ Entries = $standardEntries; RecordedFiles = @("tool.exe", "share\a.txt"); Extra = @{ PostSetupScript = "setup.ps1" } } }
         @{ Name = "これから置くファイルの途中"; Link = "share"; Actions = @("Install"); Fixture = @{ Entries = $standardEntries } }
+        @{ Name = "これから作る空のフォルダーの途中"; Link = "plugins"; Actions = @("Install", "Reinstall"); Fixture = @{ Entries = @("tool-1\tool.exe", "tool-1\plugins\exporter\"); RecordedFiles = @("tool.exe") } }
+        @{ Name = "これから作る空のフォルダー自体"; Link = "plugins\exporter"; Actions = @("Reinstall"); Fixture = @{ Entries = @("tool-1\tool.exe", "tool-1\plugins\exporter\"); RecordedFiles = @("tool.exe") } }
         @{ Name = "新しい版だけが置くファイルの途中"; Link = "share"; Actions = @("Reinstall"); Fixture = @{ Entries = $standardEntries; RecordedFiles = @("tool.exe") } }
         @{ Name = "部品のフォルダー"; Link = "tool"; Actions = @("Install"); Fixture = @{ Entries = $directoryEntries; Extra = $directoryPackage; DetectFiles = @("tool\bin\tool.exe") } }
         @{ Name = "部品のフォルダーの中で、記録したファイルの途中"; Link = "tool\bin"; Actions = @("Reinstall", "Uninstall"); Fixture = @{ Entries = $directoryEntries; Extra = $directoryPackage; DetectFiles = @("tool\bin\tool.exe"); RecordedFiles = @("tool\bin\tool.exe", "tool\a.txt") } }
