@@ -93,6 +93,7 @@ function Install-Component {
             -Manifest $Manifest `
             -ShortName $ShortName `
             -Version $version `
+            -Revision (Get-PackageRevision -PackageConfig $pkg) `
             -ArchiveFile "(no-extract)" `
             -Files @() `
             -PathDirs $pathDirs
@@ -257,6 +258,7 @@ function Install-Component {
         -Manifest $Manifest `
         -ShortName $ShortName `
         -Version $version `
+        -Revision (Get-PackageRevision -PackageConfig $pkg) `
         -ArchiveFile $archiveFileName `
         -Files $installedFiles `
         -PathDirs $pathDirs `

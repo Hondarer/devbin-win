@@ -959,6 +959,102 @@ Describe "Update-Component" {
     }
 }
 
+Describe "改訂番号の記録" {
+
+    Mock Sync-ComponentManagerPath -ModuleName Devbin { }
+
+    It "版を変えずに改訂番号を増やした部品を、画面から入れ直すと、新しい番号を記録し、次は変更がない" {
+        $root = New-TestDirectory
+        try {
+            $installDir = Join-Path $root "bin"
+            foreach ($name in @("app", "lib", "same")) {
+                New-Item -ItemType File -Path (Join-Path $installDir "$name\old.txt") -Force | Out-Null
+                New-Item -ItemType File -Path (Join-Path $installDir "$name\$name.exe") -Force | Out-Null
+            }
+            New-Item -ItemType Directory -Path (Join-Path $installDir "packages") | Out-Null
+            $newPackage = {
+                param($Name, $Extra, $DependsOn = @())
+                New-TestArchive -Path (Join-Path $installDir "packages\$Name-1.0.0.zip") -Entries @("$Name-1\$Name.exe", "$Name-1\new.txt")
+                New-TestPackage -ShortName $Name -DependsOn $DependsOn -DetectFiles @("$Name\$Name.exe") -Extra (@{
+                    ExtractStrategy = "SubdirectoryToTarget"; ExtractPath = ""; TargetDirectory = $Name; ArchivePattern = "^$Name-1\.0\.0\.zip$"
+                } + $Extra)
+            }
+            # lib はメニューに表示しない依存部品です。same には改訂番号がありません。
+            $packages = @(
+                (& $newPackage "lib" @{ Hidden = $true; Revision = 1 }),
+                (& $newPackage "app" @{ Revision = 2 } @("lib")),
+                (& $newPackage "same" @{})
+            )
+            # 以前の版が作った、改訂番号のない記録です。
+            $old = New-TestManifest
+            foreach ($name in @("app", "lib", "same")) { $old.components[$name] = New-TestManifestEntry -Files @($name) }
+            Write-Manifest -InstallDir $installDir -Manifest $old | Should Be $true
+
+            $newState = { New-TestMenuState -Fixture @{ Packages = $packages; InstallDir = $installDir; Manifest = (Read-Manifest -InstallDir $installDir) } }
+            $state = & $newState
+            "$($state.Statuses["app"]):$($state.Reinstall["app"]),$($state.Statuses["same"]):$($state.Reinstall["same"])" | Should Be "Updateable:True,Installed:False"
+            $state.Versions["app"] | Should Be "1.0.0 -> 1.0.0"
+
+            $outcome = Invoke-TestMenuApply -State $state
+            ($outcome.Results | ForEach-Object { "$($_.Status):$($_.ShortName)" } | Join-SortedText) | Should Be "Reinstalled:app,Reinstalled:lib"
+            foreach ($name in @("app", "lib")) {
+                Test-Path (Join-Path $installDir "$name\new.txt") | Should Be $true
+                Test-Path (Join-Path $installDir "$name\old.txt") | Should Be $false
+            }
+            $components = (Read-Manifest -InstallDir $installDir).components
+            "$($components["app"].revision),$($components["lib"].revision),$($components["same"].revision)" | Should Be "2,1,0"
+
+            # もう一度画面を開くと、変更はありません。
+            $state = & $newState
+            $state.Statuses["app"] | Should Be "Installed"
+            $global:DevbinTestState = $state
+            InModuleScope Devbin {
+                $state = $global:DevbinTestState
+                $plan = New-ComponentChangePlan -Packages $state.Packages -Items $state.Items -Checked $state.Checked -Reinstall $state.Reinstall `
+                    -Statuses $state.Statuses -Manifest $state.Manifest -InstallDir $state.InstallDir -PackagesDir $state.PackagesDir -DisableReasons $state.DisableReasons
+                $plan.IsEmpty
+            } | Should Be $true
+        } finally {
+            Remove-Variable -Name DevbinTestState -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $root
+        }
+    }
+
+    It "新しく導入した部品と、展開しない部品 (CopyToPackages) にも改訂番号を記録する" {
+        $root = New-TestDirectory
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $root "packages") | Out-Null
+            New-TestArchive -Path (Join-Path $root "packages\app-1.0.0.zip") -Entries @("app-1\app.exe")
+            $packages = @(
+                (New-TestPackage -ShortName "app" -DetectFiles @("app\app.exe") -Extra @{
+                    ExtractStrategy = "SubdirectoryToTarget"; ExtractPath = ""; TargetDirectory = "app"; ArchivePattern = "^app-1\.0\.0\.zip$"; Revision = 4
+                }),
+                (New-TestPackage -ShortName "kept" -Extra @{ ExtractStrategy = "CopyToPackages"; Revision = 5 })
+            )
+            $manifest = New-TestManifest
+            foreach ($name in @("app", "kept")) {
+                Install-Component -ShortName $name -Packages $packages -InstallDir (Join-Path $root "bin") -ScriptDir (Join-Path $root "subscripts") -Manifest $manifest | Should Be $true
+            }
+            "$($manifest.components["app"].revision),$($manifest.components["kept"].revision)" | Should Be "4,5"
+        } finally {
+            Remove-TestDirectory -Path $root
+        }
+    }
+
+    It "記録のない環境から作った記録には、改訂番号を記録しない" {
+        $installDir = New-TestDirectory
+        try {
+            New-Item -ItemType File -Path (Join-Path $installDir "app.exe") | Out-Null
+            $package = New-TestPackage -ShortName "app" -DetectFiles @("app.exe") -Extra @{ Revision = 1 }
+            $manifest = (Initialize-ComponentManifest -InstallDir $installDir -Packages @($package)).Manifest
+            $manifest.components["app"].revision | Should Be 0
+            Get-ComponentStatus -Manifest $manifest -InstallDir $installDir -PackageConfig $package -PackagesDir $installDir | Should Be "Updateable"
+        } finally {
+            Remove-TestDirectory -Path $installDir
+        }
+    }
+}
+
 Describe "Resolve-ComponentSource" {
 
     It "ArchivePattern に一致するファイルを見つける" {

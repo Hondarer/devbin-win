@@ -279,7 +279,7 @@ mingw32-make.exe のファイル名を make.exe に変更して配置します�
 from [MSYS2 Packages](https://packages.msys2.org/)
 
 iconv.exe を MSYS2 MinGW パッケージから取得します。
-実行に必要な `libiconv-2.dll` は GNU Make の依存関係として配置済みです。
+実行に必要な `libiconv-2.dll` と `libintl-8.dll` は、依存する部品 (`mingw64-libiconv` と `mingw64-gettext-runtime`) として一緒に配置します。
 
 - [mingw-w64-x86_64-iconv](https://packages.msys2.org/packages/mingw-w64-x86_64-iconv) (iconv コマンド)
     - [mingw-w64-x86_64-iconv-1.19.1-1-any.pkg.tar.zst](https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-iconv-1.19.1-1-any.pkg.tar.zst)

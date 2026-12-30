@@ -40,6 +40,8 @@ function Read-Manifest {
             $manifest.components[$prop.Name] = @{
                 installedAt = $comp.installedAt
                 version     = if ($comp.PSObject.Properties["version"]) { $comp.version } else { "" }
+                # 番号のない記録と、整数として読めない値は 0 とみなします。
+                revision    = [int]($comp.revision -as [int])
                 archiveFile = $comp.archiveFile
                 files = @($comp.files)
                 pathDirs = @($comp.pathDirs)
@@ -117,6 +119,8 @@ function Add-ComponentToManifest {
         [hashtable]$Manifest,
         [string]$ShortName,
         [string]$Version = "",
+        # パッケージ定義の改訂番号。どの改訂の内容か分からない場合は、指定せずに 0 とします。
+        [int]$Revision = 0,
         [string]$ArchiveFile,
         [string[]]$Files,
         [string[]]$PathDirs,
@@ -126,6 +130,7 @@ function Add-ComponentToManifest {
     $Manifest.components[$ShortName] = @{
         installedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
         version     = $Version
+        revision    = $Revision
         archiveFile = $ArchiveFile
         files = $Files
         pathDirs = $PathDirs
@@ -243,6 +248,7 @@ function Initialize-LegacyManifest {
             $envVars = if ($pkg.ContainsKey("EnvVars")) { $pkg.EnvVars } else { @{} }
             $version = if ($pkg.ContainsKey("Version")) { $pkg.Version } else { "" }
 
+            # どの改訂の内容か分からないため、改訂番号は記録しません (0 とみなし、定義に番号があれば更新ありとします)。
             Add-ComponentToManifest `
                 -Manifest $manifest `
                 -ShortName $shortName `
