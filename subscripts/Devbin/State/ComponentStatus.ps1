@@ -114,7 +114,27 @@ function Compare-PackageVersion {
     return 0
 }
 
-# パッケージ定義のバージョンがインストール済みバージョンより新しいかを判定
+# パッケージ定義が、インストール済みの部品より新しいかを、版と改訂番号で判定
+# 改訂番号は、版が同じ場合だけ比べます。導入の記録に番号がない場合は 0 とみなします。
+function Test-PackageDefinitionNewer {
+    param(
+        [hashtable]$PackageConfig,
+        [string]$PackageVersion,
+        [string]$InstalledVersion,
+        # 導入の記録 (記録がない場合は $null)
+        [hashtable]$ComponentData
+    )
+
+    $comparison = Compare-PackageVersion -LeftVersion $PackageVersion -RightVersion $InstalledVersion
+    if ($comparison -ne 0) {
+        return $comparison -eq 1
+    }
+
+    $installedRevision = if ($ComponentData -and $ComponentData.ContainsKey("revision")) { [int]$ComponentData.revision } else { 0 }
+    return (Get-PackageRevision -PackageConfig $PackageConfig) -gt $installedRevision
+}
+
+# パッケージ定義の版または改訂番号が、インストール済みの部品より新しいかを判定
 function Test-ComponentUpdateable {
     param(
         [hashtable]$Manifest,
@@ -137,12 +157,11 @@ function Test-ComponentUpdateable {
     $installedVersion = if ($installedComponent.ContainsKey("version")) { [string]$installedComponent.version } else { "" }
     $packageVersion = Resolve-PackageVersion -PackageConfig $PackageConfig -PackagesDir $PackagesDir
 
-    if ([string]::IsNullOrWhiteSpace($packageVersion)) {
-        return $false
-    }
-
-    $comparison = Compare-PackageVersion -LeftVersion $packageVersion -RightVersion $installedVersion
-    return $comparison -eq 1
+    return (Test-PackageDefinitionNewer `
+        -PackageConfig $PackageConfig `
+        -PackageVersion $packageVersion `
+        -InstalledVersion $installedVersion `
+        -ComponentData $installedComponent)
 }
 
 # 文字列から版を抜き出します (戻り値: 版の文字列。見つからない場合は "")。
@@ -473,8 +492,9 @@ function Get-ComponentStatus {
             return "NotInstalled"
         }
         $packageVersion = Resolve-PackageVersion -PackageConfig $PackageConfig -PackagesDir $PackagesDir
-        if (-not [string]::IsNullOrWhiteSpace($packageVersion) -and
-            (Compare-PackageVersion -LeftVersion $packageVersion -RightVersion $installedVersion) -eq 1) {
+        # 版は実物と比べます。改訂番号は実物から分からないため、導入の記録と比べます。
+        if (Test-PackageDefinitionNewer -PackageConfig $PackageConfig -PackageVersion $packageVersion `
+                -InstalledVersion $installedVersion -ComponentData $Manifest.components[$shortName]) {
             return "Updateable"
         }
         return "Installed"

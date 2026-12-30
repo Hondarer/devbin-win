@@ -267,6 +267,37 @@ Describe "packages.psd1" {
         $versions.Count | Should Be 1
     }
 
+    It "iconv は、使う DLL を持つ libiconv と gettext-runtime に依存し、足りない場合は iconv を入れ直さずに導入する" {
+        $iconv = $packages | Where-Object { $_.ShortName -eq "iconv" }
+        ($iconv.DependsOn -join ",") | Should Be "mingw64-libiconv,mingw64-gettext-runtime"
+        $iconv.ContainsKey("Revision") | Should Be $false
+        $order = @((Resolve-DependencyOrder -ShortNames @("iconv") -Packages $packages).Order)
+        ($order | Join-SortedText) | Should Be "iconv,mingw64-gettext-runtime,mingw64-libiconv"
+        $files = @($packages | Where-Object { $iconv.DependsOn -contains $_.ShortName } | ForEach-Object { $_.DetectFiles })
+        ($files | Join-SortedText) | Should Be "libiconv-2.dll,libintl-8.dll"
+
+        $installDir = New-TestDirectory
+        try {
+            $manifest = New-TestManifest
+            foreach ($package in @($packages | Where-Object { @("iconv", "mingw64-libiconv") -contains $_.ShortName })) {
+                New-Item -ItemType File -Path (Join-Path $installDir $package.DetectFiles[0]) | Out-Null
+                $manifest.components[$package.ShortName] = New-TestManifestEntry -Version $package.Version -Files $package.DetectFiles
+            }
+            $state = New-TestMenuState -Fixture @{ Packages = @($packages | Where-Object { $order -contains $_.ShortName }); InstallDir = $installDir; Manifest = $manifest }
+            $global:DevbinTestState = $state
+            $plan = InModuleScope Devbin {
+                $state = $global:DevbinTestState
+                New-ComponentChangePlan -Packages $state.Packages -Items $state.Items -Checked $state.Checked -Reinstall $state.Reinstall `
+                    -Statuses $state.Statuses -Manifest $state.Manifest -InstallDir $state.InstallDir -PackagesDir $state.PackagesDir -DisableReasons $state.DisableReasons
+            }
+            (@($plan.Install | ForEach-Object { $_.ShortName }) -join ",") | Should Be "mingw64-gettext-runtime"
+            @($plan.Reinstall).Count | Should Be 0
+        } finally {
+            Remove-Variable -Name DevbinTestState, DevbinTestFixture -Scope Global -ErrorAction SilentlyContinue
+            Remove-TestDirectory -Path $installDir
+        }
+    }
+
     It "nasm は bin 直下へ 3.02 の実行ファイルを置く" {
         $nasm = $packages | Where-Object { $_.ShortName -eq "nasm" }
         $nasm.ExtractStrategy | Should Be "Subdirectory"
@@ -356,5 +387,168 @@ Describe "packages.psd1" {
         ("pip-26.2.1.tar.gz" -match $getPip.ArchivePattern) | Should Be $true
         ("pip-26.1.1.tar.gz" -match $getPip.ArchivePattern) | Should Be $true
         ("python-3.14.7-embed-amd64.zip" -match $getPip.ArchivePattern) | Should Be $false
+    }
+}
+
+Describe "改訂番号 (Revision) の増やし忘れ" {
+
+    $subscriptsDir = Get-DevbinSubscriptsDir
+    $packages = @((Import-PackageCatalog -Path (Join-Path $subscriptsDir "config\packages.psd1")).Packages)
+    $expected = Import-DevbinDataFile -Path (Join-Path $PSScriptRoot "ComponentRevisions.psd1")
+
+    # ファイルの内容のハッシュ値を返します。改行の違いは無視します。
+    function Get-TestContentHash {
+        param([string]$Path)
+
+        # 1 バイトを 1 文字とする文字コードで読み、改行だけをそろえます。
+        $encoding = [System.Text.Encoding]::GetEncoding(28591)
+        $text = $encoding.GetString([System.IO.File]::ReadAllBytes((Get-Item -LiteralPath $Path -ErrorAction Stop).FullName)).Replace("`r`n", "`n")
+        $algorithm = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            return [System.BitConverter]::ToString($algorithm.ComputeHash($encoding.GetBytes($text))).Replace("-", "").ToLowerInvariant()
+        } finally {
+            $algorithm.Dispose()
+        }
+    }
+
+    # リポジトリのファイルを使って bin にファイルを置く部品について、版、改訂番号、ファイルごとの「場所: ハッシュ値」を返します。
+    # 対象は、PostExtract.CopyFiles を持つ部品と、ひな形から環境設定スクリプトを作る Visual Studio Build Tools です。
+    function Get-TestBundledComponents {
+        param([array]$Packages, [string]$SubscriptsDir)
+
+        $components = @{}
+        foreach ($package in $Packages) {
+            $files = @()
+            if ($package.PostExtract -and $package.PostExtract.CopyFiles) {
+                $files += @($package.PostExtract.CopyFiles | ForEach-Object {
+                    "$($_.Source) -> $($_.Destination): $(Get-TestContentHash -Path (Join-Path (Split-Path -Parent $SubscriptsDir) $_.Source))"
+                })
+            }
+            if ($package.ExtractStrategy -eq "VSBuildTools") {
+                $templates = @(Get-ChildItem -Path (Join-Path $SubscriptsDir "config\templates") -Filter "vsbt-env.*.template" -File | Sort-Object Name)
+                if ($templates.Count -eq 0) { throw "vsbt-env.*.template がありません" }
+                $files += @($templates | ForEach-Object { "subscripts\config\templates\$($_.Name): $(Get-TestContentHash -Path $_.FullName)" })
+            }
+            if ($files.Count -eq 0) { continue }
+            $components[$package.ShortName] = @{
+                Version  = [string]$package.Version
+                Revision = $(if ($package.ContainsKey("Revision")) { $package.Revision } else { 0 })
+                Files    = $files
+            }
+        }
+        return $components
+    }
+
+    # ComponentRevisions.psd1 に書く形式の文字列にします。
+    function Get-TestRevisionText {
+        param([string]$ShortName, [hashtable]$Component)
+
+        $lines = @("    `"$ShortName`" = @{", "        Version = `"$($Component.Version)`"", "        Revision = $($Component.Revision)", "        Files = @(")
+        $lines += (@($Component.Files | ForEach-Object { "            `"$_`"" }) -join ",`n")
+        return (($lines + @("        )", "    }")) -join "`n")
+    }
+
+    # 一覧といまの内容を比べ、直し方を示す文の配列を返します。
+    function Get-TestRevisionProblems {
+        param([hashtable]$Expected, [hashtable]$Actual)
+
+        foreach ($shortName in @($Actual.Keys | Sort-Object)) {
+            $new = $Actual[$shortName]
+            $newText = Get-TestRevisionText -ShortName $shortName -Component $new
+            if (-not $Expected.ContainsKey($shortName)) {
+                "${shortName}: tests\ComponentRevisions.psd1 の一覧にありません。次の内容を加えてください。`n$newText"
+                continue
+            }
+            $old = $Expected[$shortName]
+            $changedFiles = @($new.Files | Where-Object { $old.Files -cnotcontains $_ }) + @($old.Files | Where-Object { $new.Files -cnotcontains $_ })
+            if ($new.Version -eq $old.Version -and ($new.Revision -lt $old.Revision -or ($new.Revision -eq $old.Revision -and $changedFiles.Count -gt 0))) {
+                "${shortName}: 一緒に置くファイルを変えたのに、版 ($($new.Version)) が同じで、改訂番号 ($($new.Revision)) が増えていません。導入済みの PC に届くよう、packages.psd1 の Revision を増やしてください。`n$($changedFiles -join "`n")"
+            } elseif ($new.Version -ne $old.Version -or $new.Revision -ne $old.Revision -or $changedFiles.Count -gt 0) {
+                "${shortName}: 版か改訂番号が変わりました。tests\ComponentRevisions.psd1 の内容を、次の内容に置き換えてください。`n$newText"
+            }
+        }
+        foreach ($shortName in @($Expected.Keys | Where-Object { -not $Actual.ContainsKey($_) } | Sort-Object)) {
+            "${shortName}: 一緒に置くファイルがありません。tests\ComponentRevisions.psd1 の一覧から除いてください。"
+        }
+    }
+
+    It "一緒に置くファイルを変えた部品は、版か改訂番号も変えている" {
+        $actual = Get-TestBundledComponents -Packages $packages -SubscriptsDir $subscriptsDir
+        ($actual.Keys | Join-SortedText) | Should Be "git,vsbt"
+        $problems = @(Get-TestRevisionProblems -Expected $expected -Actual $actual)
+        if ($problems.Count -gt 0) { throw ($problems -join "`n") }
+    }
+
+    It "どのファイルも、1 文字変えるだけで Revision を増やすよう示し、改行の違いだけなら示さない" {
+        $root = New-TestDirectory
+        try {
+            $copyDir = Join-Path $root "subscripts"
+            Copy-Item -LiteralPath $subscriptsDir -Destination $copyDir -Recurse
+            $paths = @($expected.Values | ForEach-Object { $_.Files } | ForEach-Object { ($_ -replace '( -> .*)?: [0-9a-f]+$', '') })
+            $paths.Count | Should Be 6
+            $getProblems = { @(Get-TestRevisionProblems -Expected $expected -Actual (Get-TestBundledComponents -Packages $packages -SubscriptsDir $copyDir)) }
+            (& $getProblems).Count | Should Be 0
+
+            $encoding = [System.Text.Encoding]::GetEncoding(28591)
+            foreach ($path in $paths) {
+                $fullPath = (Get-Item -LiteralPath (Join-Path $root $path)).FullName
+                $original = [System.IO.File]::ReadAllBytes($fullPath)
+                $text = $encoding.GetString($original)
+
+                $position = $text.IndexOf([char]'e')
+                [System.IO.File]::WriteAllBytes($fullPath, $encoding.GetBytes($text.Remove($position, 1).Insert($position, "x")))
+                $problems = @(& $getProblems)
+                $problems.Count | Should Be 1
+                $problems[0] | Should Match "Revision を増やしてください"
+                $problems[0].Contains($path) | Should Be $true
+
+                # 改行を、元と違うほうへそろえます。
+                $lfText = $text.Replace("`r`n", "`n")
+                $otherText = if ($text -ceq $lfText) { $lfText.Replace("`n", "`r`n") } else { $lfText }
+                ($otherText -ceq $text) | Should Be $false
+                [System.IO.File]::WriteAllBytes($fullPath, $encoding.GetBytes($otherText))
+                (& $getProblems).Count | Should Be 0
+
+                [System.IO.File]::WriteAllBytes($fullPath, $original)
+            }
+        } finally {
+            Remove-TestDirectory -Path $root
+        }
+    }
+
+    It "版か改訂番号を変えた場合は一覧の置き換えを、一覧にない部品が増えた場合は追加を示す" {
+        # 指定した部品の定義の一部を変えた場合の結果を返します。
+        $getProblems = {
+            param($ShortName, $Changes)
+            $changed = @($packages | ForEach-Object {
+                if ($_.ShortName -ne $ShortName) { return $_ }
+                $package = $_.Clone()
+                foreach ($key in $Changes.Keys) { $package[$key] = $Changes[$key] }
+                $package
+            })
+            @(Get-TestRevisionProblems -Expected $expected -Actual (Get-TestBundledComponents -Packages $changed -SubscriptsDir $subscriptsDir))
+        }
+        $copyFiles = @(($packages | Where-Object { $_.ShortName -eq "git" }).PostExtract.CopyFiles)
+
+        foreach ($changes in @(@{ Revision = 99 }, @{ Version = "99.0" }, @{ Version = "99.0"; Revision = 0 })) {
+            $problems = @(& $getProblems "git" $changes)
+            $problems.Count | Should Be 1
+            $problems[0] | Should Match "^git: .*次の内容に置き換えてください"
+        }
+
+        # 改訂番号を減らした場合と、置くファイルの一覧を変えた場合も、増やすよう示します。
+        foreach ($changes in @(@{ Revision = 0 }, @{ PostExtract = @{ CopyFiles = @($copyFiles | Select-Object -Skip 1) } })) {
+            $problems = @(& $getProblems "git" $changes)
+            $problems.Count | Should Be 1
+            $problems[0] | Should Match "^git: .*Revision を増やしてください"
+        }
+
+        $problems = @(& $getProblems "nkf" @{ PostExtract = @{ CopyFiles = @($copyFiles[0]) } })
+        $problems.Count | Should Be 1
+        $problems[0] | Should Match "^nkf: .*次の内容を加えてください"
+
+        $problems = @(& $getProblems "git" @{ PostExtract = @{} })
+        $problems.Count | Should Be 1
+        $problems[0] | Should Match "^git: .*一覧から除いてください"
     }
 }

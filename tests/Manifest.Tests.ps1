@@ -218,6 +218,105 @@ Describe "パッケージ定義の版の形" {
     }
 }
 
+Describe "版と改訂番号による更新の判定" {
+
+    # 表示する部品と、メニューに表示しない依存部品の両方の判定を返します。
+    # Revision と InstalledRevision に $null を指定すると、定義または導入の記録に番号がない状態にします。
+    function Get-TestRevisionStatus {
+        param($Version, $Revision, $InstalledVersion, $InstalledRevision, [hashtable]$Extra = @{})
+
+        $installDir = New-TestDirectory
+        try {
+            New-Item -ItemType File -Path (Join-Path $installDir "app.exe") | Out-Null
+            $entry = New-TestManifestEntry -Version $InstalledVersion
+            if ($null -ne $InstalledRevision) { $entry.revision = $InstalledRevision }
+            $manifest = New-TestManifest -Components @{ app = $entry }
+            $statuses = foreach ($hidden in @($false, $true)) {
+                $package = New-TestPackage -ShortName "app" -Version $Version -DetectFiles @("app.exe") -Extra (@{ Hidden = $hidden } + $Extra)
+                if ($null -ne $Revision) { $package.Revision = $Revision }
+                Get-ComponentStatus -Manifest $manifest -InstallDir $installDir -PackageConfig $package -PackagesDir $installDir
+            }
+            return ($statuses -join ",")
+        } finally {
+            Remove-TestDirectory -Path $installDir
+        }
+    }
+
+    It "定義の版が新しければ、改訂番号を比べずに更新あり" {
+        Get-TestRevisionStatus -Version "2.0.0" -Revision $null -InstalledVersion "1.0.0" -InstalledRevision 3 | Should Be "Updateable,Updateable"
+        Get-TestRevisionStatus -Version "2.0.0" -Revision 1 -InstalledVersion "1.0.0" -InstalledRevision 1 | Should Be "Updateable,Updateable"
+    }
+
+    It "版が同じで、定義の改訂番号が大きければ更新あり" {
+        Get-TestRevisionStatus -Version "1.0.0" -Revision 2 -InstalledVersion "1.0.0" -InstalledRevision 1 | Should Be "Updateable,Updateable"
+        # 文字列として比べると、10 は 9 より小さくなります。
+        Get-TestRevisionStatus -Version "1.0.0" -Revision 10 -InstalledVersion "1.0.0" -InstalledRevision 9 | Should Be "Updateable,Updateable"
+    }
+
+    It "版が同じで、定義の改訂番号が同じか小さければ更新なし" {
+        Get-TestRevisionStatus -Version "1.0.0" -Revision 2 -InstalledVersion "1.0.0" -InstalledRevision 2 | Should Be "Installed,Installed"
+        Get-TestRevisionStatus -Version "1.0.0" -Revision 1 -InstalledVersion "1.0.0" -InstalledRevision 2 | Should Be "Installed,Installed"
+        Get-TestRevisionStatus -Version "1.0.0" -Revision $null -InstalledVersion "1.0.0" -InstalledRevision 1 | Should Be "Installed,Installed"
+    }
+
+    It "定義の版が古いか、版を比べられなければ、改訂番号が大きくても更新なし" {
+        Get-TestRevisionStatus -Version "1.0.0" -Revision 5 -InstalledVersion "2.0.0" -InstalledRevision 1 | Should Be "Installed,Installed"
+        Get-TestRevisionStatus -Version "1.0.0" -Revision 5 -InstalledVersion "nightly" -InstalledRevision 1 | Should Be "Installed,Installed"
+        Get-TestRevisionStatus -Version "1.0.0" -Revision 5 -InstalledVersion "" -InstalledRevision 1 | Should Be "Installed,Installed"
+        Get-TestRevisionStatus -Version "" -Revision 5 -InstalledVersion "" -InstalledRevision 1 | Should Be "Installed,Installed"
+    }
+
+    It "導入の記録か定義に改訂番号がなければ 0 とみなす" {
+        Get-TestRevisionStatus -Version "1.0.0" -Revision 1 -InstalledVersion "1.0.0" -InstalledRevision $null | Should Be "Updateable,Updateable"
+        Get-TestRevisionStatus -Version "1.0.0" -Revision 0 -InstalledVersion "1.0.0" -InstalledRevision $null | Should Be "Installed,Installed"
+        Get-TestRevisionStatus -Version "1.0.0" -Revision $null -InstalledVersion "1.0.0" -InstalledRevision $null | Should Be "Installed,Installed"
+    }
+
+    It "SelfUpdating の部品は、改訂番号が大きくても更新なし" {
+        Get-TestRevisionStatus -Version "1.0.0" -Revision 2 -InstalledVersion "1.0.0" -InstalledRevision 1 -Extra @{ SelfUpdating = $true } | Should Be "Installed,Installed"
+    }
+
+    It "npm の部品は、版を実物と、改訂番号を導入の記録と比べる" {
+        $installDir = New-TestDirectory
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $installDir "node_modules\demo") -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $installDir "node_modules\demo\package.json") -Value '{"name":"demo","version":"1.0.0"}'
+            $getStatus = {
+                param($Version, $Revision, $InstalledRevision)
+                $package = New-TestPackage -ShortName "demo" -Version $Version -Extra @{ ExtractStrategy = "NpmInstall"; NpmPackage = "demo"; Revision = $Revision }
+                # 記録の版は実物と違う値にし、比較に使わないことを確かめます。
+                $entry = New-TestManifestEntry -Version "9.9.9"
+                $entry.revision = $InstalledRevision
+                Get-ComponentStatus -Manifest (New-TestManifest -Components @{ demo = $entry }) -InstallDir $installDir -PackageConfig $package -PackagesDir $installDir
+            }
+            & $getStatus "1.0.0" 2 1 | Should Be "Updateable"
+            & $getStatus "1.0.0" 2 2 | Should Be "Installed"
+            & $getStatus "0.9.0" 2 1 | Should Be "Installed"
+        } finally {
+            Remove-TestDirectory -Path $installDir
+        }
+    }
+
+    It "改訂番号を保存して読み戻し、番号のない以前の記録と、読めない値は 0 として読む" {
+        $installDir = New-TestDirectory
+        try {
+            $manifest = New-TestManifest
+            Add-ComponentToManifest -Manifest $manifest -ShortName "app" -Version "1.0.0" -Revision 3 -ArchiveFile "(test)" -Files @("app.exe") -PathDirs @()
+            Write-Manifest -InstallDir $installDir -Manifest $manifest | Should Be $true
+            (Read-Manifest -InstallDir $installDir).components.app.revision | Should Be 3
+
+            $json = '{"version":1,"components":{"old":{"installedAt":"2026-12-27T00:00:00Z","version":"1.0.0","archiveFile":"old.zip","files":["old.exe"],"pathDirs":[],"envVars":{}},"bad":{"version":"1.0.0","revision":"x","archiveFile":"bad.zip","files":["bad.exe"],"pathDirs":[],"envVars":{}}}}'
+            [System.IO.File]::WriteAllText((Get-ManifestPath -InstallDir $installDir), $json)
+            $components = (Read-Manifest -InstallDir $installDir).components
+            $components.old.revision | Should Be 0
+            ($components.old.files -join ",") | Should Be "old.exe"
+            $components.bad.revision | Should Be 0
+        } finally {
+            Remove-TestDirectory -Path $installDir
+        }
+    }
+}
+
 Describe "配布物の中から版を読み取る部品の更新の判定" {
 
     It "定義の版の配布物が packages になければ DownloadVersion を使い、古い版の配布物を使わない" {

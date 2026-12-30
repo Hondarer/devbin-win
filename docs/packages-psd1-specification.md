@@ -44,6 +44,7 @@ packages.psd1 は PowerShell データファイル (.psd1) 形式で記述され
 | Name | パッケージの表示名 | string | ✅ |
 | ShortName | パッケージの短縮名 (識別子) | string | ✅ |
 | Version | パッケージのバージョン番号。マニフェストに記録され、`Manage-Bin.cmd` ではこの値とマニフェスト記録値を比較して `Updateable` 判定に使用する (`SelfUpdating = $true` の場合は比較しない)。バージョン管理の対象外の場合は `""` を指定する | string | ✅ |
+| Revision | 改訂番号 (0 以上の整数)。`Version` が同じまま、devbin-win が一緒に置くファイルや定義だけを変えた時に 1 増やす。省略時は `0`。詳細は [Revision](#revision) を参照 | int | ❌ |
 | DownloadVersion | ダウンロード保存名を固定するためのバージョン。配布ファイル名にバージョンが含まれない場合に、`DownloadFileName` と組み合わせて使用する | string | ❌ |
 | VersionSource | インストール時/更新判定時にアーカイブ内容から実バージョンを読み取る定義 | hashtable | ❌ |
 | ArchivePattern | アーカイブファイルのパターン (正規表現) | string | ✅ |
@@ -369,6 +370,49 @@ DownloadHeaders = @{
 `Install-Component` は、`ArchivePattern` に一致しても版の異なるアーカイブ、および版を含まない URL 由来の元ファイル名は使用しません。
 このようなファイルしか無い場合は、オンラインでは定義の版を取得してから導入し、オフラインでは資材の不足として扱います。
 `packages.psd1` の版を上げた後、`Get-Packages.ps1` の実行前にインストールしても、旧版の実体を導入しないようにするためです。
+
+#### Revision
+
+`Version` が同じまま、devbin-win が一緒に置くファイルや、配置の定義だけを変えた時に増やす改訂番号です。
+0 以上の整数で指定します。それ以外の値は、定義の読み込みでエラーになります。
+
+```powershell
+ShortName = "git"
+Version = "2.56.1.2"
+Revision = 1        # 版は同じで、一緒に置くファイルや定義だけを変えたときに 1 増やす。版を上げたら消す
+```
+
+導入した部品の改訂番号は、マニフェストの `revision` に記録します。
+`Updateable` の判定では、最初に版を比べ、版が同じ場合だけ改訂番号を比べます。
+
+| 部品の版 | 改訂番号 | 判定 |
+|----------|----------|------|
+| 定義のほうが新しい | 比べない | 更新あり (`Updateable`) |
+| 同じ | 定義のほうが大きい | 更新あり (`Updateable`) |
+| 同じ | 同じか、定義のほうが小さい | 更新なし |
+| 定義のほうが古い、または比べられない | 比べない | 更新なし |
+
+- 定義に `Revision` がない場合と、マニフェストに `revision` がない場合は、`0` とみなします。
+- `Hidden` の部品にも、同じ判定を使います。`NpmInstall` の部品では、版を npm のグローバル ツリーの実物と、改訂番号をマニフェストの記録と比べます。
+- `SelfUpdating = $true` の部品は、更新の判定をしないため、`Revision` を増やしても `Updateable` になりません。
+
+次の場合に、`Revision` を 1 増やします。`Revision` がなければ、`Revision = 1` を加えます。
+
+- `PostExtract.CopyFiles` で一緒に置くファイル (Git の `Add-MinGW-Path.cmd` など) を変えた
+- Visual Studio Build Tools の環境設定スクリプトのひな形 (`config\templates\vsbt-env.*.template`) を変えた
+- `ExtractPath`、`FilePattern`、`PostSetupScript` のスクリプトなど、導入の結果が変わる定義や処理を変えた
+
+`DependsOn` に `Hidden` の依存先を加えただけの場合は、増やす必要はありません。足りない依存先は、依存元を入れ直さなくても、次の適用で導入されます。
+
+`Version` を上げた時は、`Revision` を消します。版が新しければ、改訂番号によらず `Updateable` になります。
+
+改訂番号だけが増えた場合も、版が上がった場合と同じく、部品のファイルを削除してから入れ直します。
+部品のフォルダーの中を利用者が変えた内容は失われます。たとえば Git では、`git\etc` の中を変えた内容が消えます。`git config --global` の設定は残ります。
+
+`tests\ComponentRevisions.psd1` は、一緒に置くファイルを持つ部品と Visual Studio Build Tools について、版、改訂番号、ファイルの内容のハッシュ値を記録した一覧です。
+`tests\Catalog.Tests.ps1` がいまの内容と比べ、内容だけが変わっていれば、`Revision` を増やすよう示して失敗します。
+版か改訂番号を変えた時は、一覧の該当する部品を、テストが示す内容に置き換えてください。
+ほかの定義や `PostSetupScript` のスクリプトの変更は、このテストの対象に含まれません。
 
 #### DownloadVersion と VersionSource
 
@@ -940,7 +984,7 @@ packages.psd1 の `Packages` 配列に新しいパッケージ定義を追加す
 }
 ```
 
-例: GNU Make は MinGW ランタイム DLL に依存するため、libwinpthread、libgcc などの GCC ランタイム、libiconv、gettext-runtime を先に定義します (例では GCC ランタイムの一部を省略)。iconv は libiconv と同じアーカイブから `iconv.exe` のみを抽出するため、libiconv の後に定義します。
+例: GNU Make は MinGW ランタイム DLL に依存するため、libwinpthread、libgcc などの GCC ランタイム、libiconv、gettext-runtime を先に定義します (例では GCC ランタイムの一部を省略)。iconv は libiconv と gettext-runtime の DLL を使うため、その後に定義します。
 
 ```powershell
 @{
@@ -949,7 +993,7 @@ packages.psd1 の `Packages` 配列に新しいパッケージ定義を追加す
         @{ Name = "mingw-w64-x86_64-libgcc"; ShortName = "mingw64-libgcc"; DependsOn = @("mingw64-libwinpthread"); Hidden = $true; ... },
         @{ Name = "mingw-w64-x86_64-libiconv"; ShortName = "mingw64-libiconv"; DependsOn = @(); Hidden = $true; ... },
         @{ Name = "mingw-w64-x86_64-gettext-runtime"; ShortName = "mingw64-gettext-runtime"; DependsOn = @(); Hidden = $true; ... },
-        @{ Name = "iconv"; ShortName = "iconv"; DependsOn = @("mingw64-libiconv"); ... },
+        @{ Name = "iconv"; ShortName = "iconv"; DependsOn = @("mingw64-libiconv", "mingw64-gettext-runtime"); ... },
         @{ Name = "GNU Make"; ShortName = "make"; DependsOn = @("mingw64-libwinpthread", "mingw64-libgcc", "mingw64-libiconv", "mingw64-gettext-runtime"); ... }
     )
 }

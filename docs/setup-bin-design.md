@@ -230,6 +230,8 @@ PATH、環境変数、ファイル、一時領域、アンインストールな�
   "components": {
     "nodejs": {
       "installedAt": "2026-04-09T10:00:00Z",
+      "version": "26.15.1",
+      "revision": 0,
       "archiveFile": "node-v26.15.1-win-x64.zip",
       "files": ["node.exe", "npm.cmd"],
       "pathDirs": [],
@@ -238,6 +240,9 @@ PATH、環境変数、ファイル、一時領域、アンインストールな�
   }
 }
 ```
+
+`revision` は、導入した時の定義の改訂番号 (`Revision`) です。
+項目がない記録は `0` とみなします。マニフェストが存在しない環境から生成した記録も、どの改訂の内容か分からないため `0` とします。
 
 ### 主要関数
 
@@ -255,9 +260,10 @@ PATH、環境変数、ファイル、一時領域、アンインストールな�
 - `Get-DirectorySnapshot`: ディレクトリ内のファイル一覧を取得します。リンクの先のファイルは含めません。調べられないディレクトリがあれば、例外を発生させます。
 - `Initialize-LegacyManifest`: マニフェストが存在しないレガシーインストール状態をスキャンして生成します。
 
-`Updateable` は、次のどちらかの場合に返されます。
+`Updateable` は、次のいずれかの場合に返されます。
 
 - `packages.psd1` の `Version` が、マニフェストに記録されたインストール済みバージョンより新しい。
+- 版が同じで、`packages.psd1` の `Revision` が、マニフェストに記録された `revision` より大きい。詳細は [packages.psd1 仕様書](./packages-psd1-specification.md#revision) を参照してください。
 - 配置が変わった。`DetectFiles` のファイルがなく、マニフェストに記録したファイルが 1 つ以上残っていて、`DetectFiles` のファイルが記録に含まれない場合が該当します。`DetectFiles` のファイルが記録に含まれる場合は、利用者が消したものとして `Broken` を返します。
 
 `Updateable` の項目は、`Broken` の項目と同じく、メニューでは初期表示時に `[R]` 指定となります。

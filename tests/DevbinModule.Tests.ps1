@@ -163,6 +163,25 @@ Describe "Import-PackageCatalog" {
         }
     }
 
+    It "0 以上の整数でない Revision を検出する" {
+        $dir = New-TestDirectory
+        try {
+            $getErrors = {
+                param($Revision)
+                $body = "@{ Packages = @( @{ Name = 'A'; ShortName = 'a'; Version = '1'; Revision = $Revision; ArchivePattern = 'a'; ExtractStrategy = 'Standard'; DependsOn = @(); PathDirs = @(); EnvVars = @{}; DetectFiles = @() } ) }"
+                (Import-PackageCatalog -Path (New-TestCatalogFile -Directory $dir -Body $body)).Errors -join " "
+            }
+            foreach ($revision in @("0", "1", "12")) {
+                & $getErrors $revision | Should Be ""
+            }
+            foreach ($revision in @("-1", "1.5", "'1'", "''", "@(1)", "3000000000")) {
+                & $getErrors $revision | Should Match "Revision は 0 以上の整数で指定してください: a "
+            }
+        } finally {
+            Remove-TestDirectory -Path $dir
+        }
+    }
+
     It "Packages が無ければ失敗として返す" {
         $dir = New-TestDirectory
         try {

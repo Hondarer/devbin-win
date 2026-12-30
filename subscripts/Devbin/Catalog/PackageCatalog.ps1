@@ -21,8 +21,18 @@ function Get-PackageByShortName {
     return $null
 }
 
+# パッケージ定義の改訂番号を取得 (Revision が未定義の場合は 0)
+function Get-PackageRevision {
+    param([hashtable]$PackageConfig)
+
+    if ($PackageConfig.ContainsKey("Revision")) {
+        return [int]$PackageConfig.Revision
+    }
+    return 0
+}
+
 # パッケージ定義群の整合性を検証し、検出されたエラー一覧を返却
-# 検証項目: 必須プロパティの有無、ShortName の重複、未定義の依存パッケージ、循環依存
+# 検証項目: 必須プロパティの有無、ShortName の重複、Revision の値、未定義の依存パッケージ、循環依存
 function Test-PackageCatalog {
     param([array]$Packages)
 
@@ -46,6 +56,10 @@ function Test-PackageCatalog {
             $errors += "ShortName が重複しています: $shortName"
         }
         $seen[$shortName] = $true
+
+        if ($package.ContainsKey("Revision") -and -not ($package.Revision -is [int] -and $package.Revision -ge 0)) {
+            $errors += "Revision は 0 以上の整数で指定してください: $shortName の $($package.Revision)"
+        }
     }
 
     $shortNames = @($Packages | ForEach-Object { [string]$_.ShortName } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })

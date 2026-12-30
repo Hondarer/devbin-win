@@ -29,6 +29,8 @@
             ShortName = "git"
             MenuGroup = "基盤・ランタイム"
             Version = "2.56.1.2"
+            # 版は同じで、一緒に置くファイルや定義だけを変えたときに 1 増やします。版を上げたら消します。
+            Revision = 1
             ArchivePattern = "PortableGit-.*-64-bit\.7z\.exe$"
             ExtractStrategy = "SelfExtractingArchive"
             TargetDirectory = "git"
@@ -328,6 +330,8 @@
             ShortName = "vsbt"
             MenuGroup = "C/C++・ビルド"
             Version = "14.44"
+            # 版は同じで、環境設定スクリプトのひな形や定義だけを変えたときに 1 増やします。版を上げたら消します。
+            Revision = 1
             ArchivePattern = "^vsbt$"
             ExtractStrategy = "VSBuildTools"
             ExtractedName = "vsbt"
@@ -471,7 +475,7 @@
             Hidden = $true
         },
 
-        # mingw-w64-x86_64-libiconv - サブディレクトリ抽出 (MinGW パッケージ、make の依存コンポーネント)
+        # mingw-w64-x86_64-libiconv - サブディレクトリ抽出 (MinGW パッケージ、make と iconv の依存コンポーネント)
         @{
             Name = "mingw-w64-x86_64-libiconv"
             ShortName = "mingw64-libiconv"
@@ -489,7 +493,7 @@
             Hidden = $true
         },
 
-        # mingw-w64-x86_64-gettext-runtime - サブディレクトリ抽出 (MinGW パッケージ、make の依存コンポーネント)
+        # mingw-w64-x86_64-gettext-runtime - サブディレクトリ抽出 (MinGW パッケージ、make と iconv の依存コンポーネント)
         @{
             Name = "mingw-w64-x86_64-gettext-runtime"
             ShortName = "mingw64-gettext-runtime"
@@ -1378,7 +1382,7 @@ endlocal
             ExtractPath = "bin"
             FilePattern = "^iconv\.exe$"
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-iconv-1.19.1-1-any.pkg.tar.zst"
-            DependsOn = @("mingw64-libiconv")
+            DependsOn = @("mingw64-libiconv", "mingw64-gettext-runtime")
             PathDirs = @()
             EnvVars = @{}
             DetectFiles = @("iconv.exe")
