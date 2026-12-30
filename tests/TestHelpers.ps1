@@ -9,6 +9,17 @@ $env:DEVBIN_TESTS_DIR = $PSScriptRoot
 
 function Import-DevbinModules {
     Import-Module (Join-Path $script:SubscriptsDir "Devbin") -Force -ErrorAction Stop
+
+    # テストが、実行した人の環境変数を読み書きしないようにします。
+    # データの保存先の環境変数は、テストの一時ディレクトリではなく、実際の保存先を基準に設定と解除を行うためです。
+    # 読み書きを伴うテストでは、呼び出し元の処理か、次の 2 つの関数を Mock で置き換えます。
+    & (Get-Module Devbin) {
+        function script:Get-DevbinUserEnvironmentValue { param([string]$Name) return $null }
+        function script:Set-DevbinUserEnvironmentValue {
+            param([string]$Name, [string]$Value)
+            throw "テストでは、ユーザーの環境変数を変更できません: $Name"
+        }
+    }
 }
 
 function Get-DevbinSubscriptsDir {
