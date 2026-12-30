@@ -343,6 +343,8 @@ Describe "bin に利用者のファイルやリンクがある場合の更新と
     }
 
     Mock Sync-ComponentManagerPath -ModuleName Devbin { }
+    Mock Initialize-DevbinComponentStorage -ModuleName Devbin { @() }
+    Mock Remove-DevbinComponentStorage -ModuleName Devbin { @() }
 
     It "旧配置からの更新で、利用者のフォルダーのファイルを残し、古いファイルを消す。次の更新と削除でも残す" {
         $fixture = New-TestUserFixture
