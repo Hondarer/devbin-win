@@ -606,6 +606,8 @@ Set-Content -Path (Join-Path `$TargetPath 'post-setup.txt') -Value 'ok'
             (Test-Path (Join-Path $binDir "post-setup.txt")) | Should Be $true
         } finally {
             Remove-Variable -Name DevbinReloadExtractParams -Scope Global -ErrorAction SilentlyContinue
+            # 読み込み直しで外れた、ユーザーの環境変数の保護を戻します。
+            Import-DevbinModules
             Remove-TestDirectory -Path $workDir
         }
     }
