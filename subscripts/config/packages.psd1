@@ -11,6 +11,7 @@
             TargetDirectory = "pwsh"
             PostSetupScript = "pwsh-setup.ps1"
             DownloadUrl = "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.zip"
+            Sha256 = "6be9b24d7675e053209e4c7a388f01524d95c8eb083523b45ee40523d91a463a"
             DependsOn = @()
             PathDirs = @("pwsh")
             EnvVars = @{ "POWERSHELL_TELEMETRY_OPTOUT" = "1" }
@@ -34,6 +35,7 @@
             TargetDirectory = "git"
             ExtractArgs = @("-y", "-o{TargetPath}")
             DownloadUrl = "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe"
+            Sha256 = "61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391"
             PostExtract = @{
                 CopyFiles = @(
                     @{ Source = "subscripts\Add-MinGW-Path.cmd"; Destination = "Add-MinGW-Path.cmd" },
@@ -92,6 +94,7 @@
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "vscode"
             DownloadUrl = "https://update.code.visualstudio.com/1.151.1/win32-x64-archive/stable"
+            Sha256 = "4e6ab3d7468ea9c0aeb743c81a38af44031605be9e410f62d6f830ed5e46d75a"
             DownloadFileName = "VSCode-win32-x64-1.151.1.zip"
             PostSetupScript = "vscode-setup.ps1"
             DependsOn = @()
@@ -121,6 +124,7 @@
             ArchivePattern = "node-v.*-win-x64\.zip$"
             ExtractStrategy = "Standard"
             DownloadUrl = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip"
+            Sha256 = "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -137,6 +141,7 @@
             ArchivePattern = "^pip-\d+\.\d+\.\d+\.tar\.gz$"
             ExtractStrategy = "CopyToPackages"
             DownloadUrl = "https://files.pythonhosted.org/packages/a0/8b/08f444d34df3d628402a0ab6ba23de930808fe69f56f4a6cd25aecbf7609/pip-26.3.1.tar.gz"
+            Sha256 = "ee241985dd691cdaad474d27452e5014a546fb24b174c8b6419f8b77792c6a79"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -155,6 +160,7 @@
             TargetDirectory = "python3"
             PostSetupScript = "python-setup.ps1"
             DownloadUrl = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
+            Sha256 = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
             DependsOn = @("get-pip")
             PathDirs = @("python3", "python3\Scripts")
             EnvVars = @{}
@@ -174,6 +180,7 @@
             VersionPattern = "^jdk-(\d+)"
             TargetDirectory = "jdk-{0}"
             DownloadUrl = "https://aka.ms/download-jdk/microsoft-jdk-25.0.5.1-windows-x64.zip"
+            Sha256 = "82ce06e0d21a65f9ea3e76f3a5adb07078505bdb364e38e184c15e0e3100609b"
             DependsOn = @()
             PathDirs = @("jdk-25\bin")
             EnvVars = @{}
@@ -192,6 +199,7 @@
             ExtractStrategy = "TargetDirectory"
             TargetDirectory = "dotnet10sdk"
             DownloadUrl = "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.zip"
+            Sha256 = "d88229e853e254122027af63a802d62bbc70e3e83779b1a7adfebb00def9c794"
             DependsOn = @()
             PathDirs = @("dotnet10sdk")
             EnvVars = @{ "DOTNET_HOME" = "dotnet10sdk"; "DOTNET_CLI_TELEMETRY_OPTOUT" = "1" }
@@ -213,6 +221,7 @@
             ExtractPath = ""
             TargetDirectory = "go"
             DownloadUrl = "https://go.dev/dl/go1.27.5.windows-amd64.zip"
+            Sha256 = "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847"
             DependsOn = @()
             PathDirs = @("go\bin")
             # go.mod が導入済みの版より新しい版を要求しても、ツールチェーンを自動でダウンロードせず、エラーで停止します。
@@ -241,6 +250,7 @@
             FilePattern = "\.dll$"
             # winget の定義 (Microsoft.VCRedist.2015+.x64) と同じ、版ごとに固定された URL です。最新版の転送先 (aka.ms/vc14/vc_redist.x64.exe) とは版が異なることがあります。
             DownloadUrl = "https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe"
+            Sha256 = "9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9"
             DownloadFileName = "VC_redist.x64-14.52.37029.exe"
             DependsOn = @()
             PathDirs = @()
@@ -297,6 +307,7 @@
             ExtractStrategy = "SingleExecutable"
             TargetName = "nuget.exe"
             DownloadUrl = "https://dist.nuget.org/win-x86-commandline/v8.0.1/nuget.exe"
+            Sha256 = "9d5477e6945035f9200391f20e42446590f8eab173a0fef5dd34c00e6f2e67b7"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -314,6 +325,7 @@
             ExtractStrategy = "SingleExecutable"
             TargetName = "vswhere.exe"
             DownloadUrl = "https://github.com/microsoft/vswhere/releases/download/3.1.7/vswhere.exe"
+            Sha256 = "c54f3b7c9164ea9a0db8641e81ecdda80c2664ef5a47c4191406f848cc07c662"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -355,6 +367,7 @@
             ExtractPath = ""
             TargetDirectory = "cmake"
             DownloadUrl = "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.zip"
+            Sha256 = "146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d"
             DependsOn = @()
             PathDirs = @("cmake\bin")
             EnvVars = @{}
@@ -374,6 +387,7 @@
             ExtractPath = "bin"
             FilePattern = "\.dll$"
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst"
+            Sha256 = "d91352e827624a80a91a11bc164453156ff51ef5628098c33ddb4d5316134d07"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -392,6 +406,7 @@
             ExtractPath = "bin"
             FilePattern = "\.dll$"
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst"
+            Sha256 = "6d1311b397ba33be542fd46bae3de60338bfd967e95e221847f01269e98983b8"
             DependsOn = @("mingw64-libwinpthread")
             PathDirs = @()
             EnvVars = @{}
@@ -410,6 +425,7 @@
             ExtractPath = "bin"
             FilePattern = "\.dll$"
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst"
+            Sha256 = "578db695632bdb5bafd716958c4caa62560f3de2633680b258ae6f684201276d"
             DependsOn = @("mingw64-libgcc", "mingw64-libwinpthread")
             PathDirs = @()
             EnvVars = @{}
@@ -428,6 +444,7 @@
             ExtractPath = "bin"
             FilePattern = "\.dll$"
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst"
+            Sha256 = "4c5b9fdf1bb8ca44d7563498b90680af113de0682c54d6817b37aac083d30eaf"
             DependsOn = @("mingw64-libwinpthread")
             PathDirs = @()
             EnvVars = @{}
@@ -446,6 +463,7 @@
             ExtractPath = "bin"
             FilePattern = "\.dll$"
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libatomic-16.2.0-7-any.pkg.tar.zst"
+            Sha256 = "37ddeea679df874f667c96d5f94b0bc616ad1bc71bd00f07a193df88bd9b130b"
             DependsOn = @("mingw64-libwinpthread")
             PathDirs = @()
             EnvVars = @{}
@@ -464,6 +482,7 @@
             ExtractPath = "bin"
             FilePattern = "\.dll$"
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libquadmath-16.2.0-7-any.pkg.tar.zst"
+            Sha256 = "3f01a34d40f535a38164660b93feeed7acbd5b481ad9246b85a9af28c5e11a81"
             DependsOn = @("mingw64-libgcc")
             PathDirs = @()
             EnvVars = @{}
@@ -482,6 +501,7 @@
             ExtractPath = "bin"
             FilePattern = "\.dll$"
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst"
+            Sha256 = "50e915aa36fdbe6c84acc8954e939275609ba051cdb4eeeff3884453c28efde0"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -500,6 +520,7 @@
             ExtractPath = "bin"
             FilePattern = "\.dll$"
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst"
+            Sha256 = "be68d7f260633284b910c588c6d82ee304a81c8817a686d2cd9df83f872c27af"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -519,6 +540,7 @@
             FilePattern = "^mingw32-make\.exe$"
             RenameFiles = @{ "mingw32-make.exe" = "make.exe" }
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst"
+            Sha256 = "f8a6252ab47eb953c4802f39a1b416faaf166654e97d6e79bf1fa4db1925f98a"
             DependsOn = @("mingw64-libwinpthread", "mingw64-libgcc", "mingw64-libstdcxx", "mingw64-libgomp", "mingw64-libatomic", "mingw64-libquadmath", "mingw64-libiconv", "mingw64-gettext-runtime")
             PathDirs = @()
             EnvVars = @{}
@@ -605,6 +627,7 @@
             FilePattern = "^(clang-format\.exe|git-clang-format|git-clang-format\.bat)$"
             PostSetupScript = "clang-format-setup.ps1"
             DownloadUrl = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.xz"
+            Sha256 = "3e54d03209f260e806a303304766ce1c8451b931f846fbfb94938416c632eac0"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -639,6 +662,7 @@
             ExtractPath = ""
             FilePattern = "^editorconfig-checker\.exe$"
             DownloadUrl = "https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v4.1.0/editorconfig-checker-windows-amd64.zip"
+            Sha256 = "cbc1a782f7061f06cf58e8667c0b8e6c3e8f502760567e5b4d4198398478f5a3"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -691,6 +715,7 @@
             ExtractPath = ""
             FilePattern = "^rg\.exe$"
             DownloadUrl = "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-pc-windows-msvc.zip"
+            Sha256 = "f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -708,6 +733,7 @@
             ExtractStrategy = "SingleExecutable"
             TargetName = "cloc.exe"
             DownloadUrl = "https://github.com/AlDanial/cloc/releases/download/v2.12/cloc-2.12.exe"
+            Sha256 = "b800034063ae3e3733ce34579d5d74cacd4dc4b842534d3f4b910d5a03ef63b1"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -726,6 +752,7 @@
             ExtractPath = ""
             FilePattern = "^innoextract\.exe$"
             DownloadUrl = "https://github.com/dscharrer/innoextract/releases/download/1.9/innoextract-1.9-windows.zip"
+            Sha256 = "6989342c9b026a00a72a38f23b62a8e6a22cc5de69805cf47d68ac2fec993065"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -744,6 +771,7 @@
             ExtractPath = "app"
             TargetDirectory = "OpenCppCoverage"
             DownloadUrl = "https://github.com/OpenCppCoverage/OpenCppCoverage/releases/download/release-0.9.9.0/OpenCppCoverageSetup-x64-0.9.9.0.exe"
+            Sha256 = "2295a733da39412c61e4f478677519dd0bb1893d88313ce56b468c9e50517888"
             DependsOn = @("innoextract")
             PathDirs = @("OpenCppCoverage")
             EnvVars = @{}
@@ -762,6 +790,7 @@
             ExtractPath = "net47"
             TargetDirectory = "ReportGenerator"
             DownloadUrl = "https://github.com/danielpalme/ReportGenerator/releases/download/v5.6.3/ReportGenerator_5.6.3.zip"
+            Sha256 = "f5f7c00d0051b6434276558a779dc86590564cdab0ad586c23d220c36736868f"
             DependsOn = @()
             PathDirs = @("ReportGenerator")
             EnvVars = @{}
@@ -778,6 +807,7 @@
             ArchivePattern = "pandoc-.*-windows-x86_64\.zip$"
             ExtractStrategy = "Standard"
             DownloadUrl = "https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-windows-x86_64.zip"
+            Sha256 = "e2a4ef90759932b574f4e4afcf624b7f8b9b14cbba8744e86266a9096d351247"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -794,6 +824,7 @@
             ArchivePattern = "pandoc-crossref-Windows-X64-.*\.7z$"
             ExtractStrategy = "Standard"
             DownloadUrl = "https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.27/pandoc-crossref-Windows-X64.7z"
+            Sha256 = "a44cff2a5e8ce124cde1b92e9598641398b0cf44a187c786a116dbd56404db8e"
             DependsOn = @("pandoc")
             PathDirs = @()
             EnvVars = @{}
@@ -812,6 +843,7 @@
             ArchivePattern = "doxygen-.*\.windows\.x64\.bin\.zip$"
             ExtractStrategy = "Standard"
             DownloadUrl = "https://github.com/doxygen/doxygen/releases/download/Release_1_17_0/doxygen-1.17.0.windows.x64.bin.zip"
+            Sha256 = "94594407c4cbca3049d76aacbb05d4a6f7d0f4e93c0de410b825d25ca5621c83"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -829,6 +861,7 @@
             ExtractStrategy = "Subdirectory"
             ExtractPath = "bin"
             DownloadUrl = "https://github.com/Antonz0/doxybook2/releases/download/v1.6.1/doxybook2-windows-win64-v1.6.1.zip"
+            Sha256 = "f422cce9d1952b22431e0c9fb1652797cea90d8076c48a4ea8e2670faefbf1cc"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -977,6 +1010,7 @@
             ExtractPath = "bin"
             TargetDirectory = "graphviz"
             DownloadUrl = "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.3/windows_10_cmake_Release_Graphviz-16.1.3-win64.zip"
+            Sha256 = "8713d2d0f19294c163d56650b8bf53f41030fc4308ce2389efd075d818428573"
             DependsOn = @()
             PathDirs = @("graphviz")
             EnvVars = @{}
@@ -1005,6 +1039,7 @@ set "JAVA_HOME=%SCRIPT_DIR%jdk-25"
 endlocal
 "@
             DownloadUrl = "https://github.com/plantuml/plantuml/releases/download/v1.2026.10/plantuml-1.2026.10.jar"
+            Sha256 = "e9bc9e6b2eb715e8c0c929f3dcb5fc1923be13f37599b09c293c66d354e88686"
             DependsOn = @("jdk")
             PathDirs = @()
             EnvVars = @{ "PLANTUML_HOME" = "" }
@@ -1023,6 +1058,7 @@ endlocal
             ExtractPath = ""
             TargetDirectory = "inkscape"
             DownloadUrl = "https://inkscape.org/gallery/item/59503/inkscape-1.4.4_2026-05-05_dcaf3e7-x64_mHK170m.7z"
+            Sha256 = "c4dbd64a92628abe7d7316c43f9325396e4d48417866027ee3d993d4f5b54c6a"
             DownloadFileName = "inkscape-1.4.4-x64.7z"
             DownloadHeaders = @{
                 "User-Agent" = "Mozilla/5.0"
@@ -1049,6 +1085,7 @@ endlocal
             ExtractPath = "bin"
             TargetDirectory = "ffmpeg"
             DownloadUrl = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
+            Sha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
             DownloadFileName = "ffmpeg-9.1-essentials_build.zip"
             DependsOn = @()
             PathDirs = @("ffmpeg")
@@ -1075,6 +1112,7 @@ endlocal
             TargetDirectory = "fonts\UDEVGothicHSRFJPDOCEM"
             PostSetupScript = "font-setup.ps1"
             DownloadUrl = "https://github.com/Hondarer/udev-gothic-rf/releases/download/v2.2.0.2/UDEVGothic_HSRF_EM_v2.2.0.2.zip"
+            Sha256 = "6244438eccc2bfe4d854719a4868bed7d7237f22eb3215ce37fa3120ca566eff"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -1178,6 +1216,7 @@ endlocal
             ExtractPath = ""
             FilePattern = "^gh\.exe$"
             DownloadUrl = "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip"
+            Sha256 = "fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{ "GH_TELEMETRY" = "false" }
@@ -1197,6 +1236,7 @@ endlocal
             ExtractPath = ""
             FilePattern = "^glab\.exe$"
             DownloadUrl = "https://gitlab.com/gitlab-org/cli/-/releases/v1.140.0/downloads/glab_1.140.0_windows_amd64.zip"
+            Sha256 = "fbe54cfde07d8552f02b424412b91325442a3d95faa719227cd7012b626d8bf1"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{ "GLAB_SEND_TELEMETRY" = "false" }
@@ -1216,6 +1256,7 @@ endlocal
             ExtractPath = ""
             FilePattern = "^copilot\.exe$"
             DownloadUrl = "https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-win32-x64.zip"
+            Sha256 = "28efe3638a107a8046ac2ca6ee93d05f1e9fa65051748d2fc0b2d62df94b3eae"
             DownloadFileName = "copilot-win32-x64-1.0.129.zip"
             DependsOn = @("pwsh")
             PathDirs = @()
@@ -1244,6 +1285,7 @@ endlocal
             # 公式インストーラーと同じく agy.exe の名前で配置します。
             RenameFiles = @{ "antigravity.exe" = "agy.exe" }
             DownloadUrl = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.6.4/agy_cli_windows_x64.zip"
+            Sha256 = "a8b1416142140342d262122c5047fc48a34d7dd8f9f0eb13f7454a5f528b1883"
             DownloadFileName = "agy_cli_windows_x64-1.6.4.zip"
             DependsOn = @()
             PathDirs = @()
@@ -1274,6 +1316,7 @@ endlocal
             InstallRoot = "Home"
             # 公式インストーラーと同じ配布元です。stable チャネルの転送先ではなく、版を固定した URL を使用します。
             DownloadUrl = "https://downloads.claude.ai/claude-code-releases/2.1.353/win32-x64/claude.exe"
+            Sha256 = "133e0a0bcd1da2ce0184474e050d8976e76b8697e499b46b537adb4af905c9db"
             DownloadFileName = "claude-2.1.353-win32-x64.exe"
             DependsOn = @()
             # InstallRoot = "Home" のため、PathDirs、DetectFiles、CleanupPatterns は HOME からの相対パスです。
@@ -1308,6 +1351,7 @@ endlocal
             MsiProductName = "Kiro CLI"
             # 公式インストーラー (install.ps1) と同じ配布元です。latest ではなく版を固定した URL を使用します。
             DownloadUrl = "https://prod.download.cli.kiro.dev/stable/3.13.0/kiro-cli-x86_64-pc-windows-msvc.msi"
+            Sha256 = "9ec186de126f9fca469835fc01079e0b3e361c5ae12ab21d6737dbdf138dd185"
             DownloadFileName = "kiro-cli-3.13.0-x86_64-pc-windows-msvc.msi"
             # kiro-cli.exe は VC++ ランタイム (MSVCP140.dll、VCRUNTIME140.dll など) を必要とし、MSI と install.ps1 のどちらも導入しません。
             # %LOCALAPPDATA%\Kiro-Cli の kiro-cli.exe は、PATH 上の bin に置いた DLL を読み込みます。
@@ -1365,6 +1409,7 @@ endlocal
             ExtractPath = ""
             FilePattern = "^nkf\.exe$"
             DownloadUrl = "https://github.com/Hondarer/nkf-bin/releases/download/v2_1_5/nkf-bin-v2_1_5-windows.zip"
+            Sha256 = "c77dfe3ba9dd81f14dc97ed2820ba8a5863e1169946df4e49182b49b9b115312"
             DependsOn = @()
             PathDirs = @()
             EnvVars = @{}
@@ -1383,6 +1428,7 @@ endlocal
             ExtractPath = "bin"
             FilePattern = "^iconv\.exe$"
             DownloadUrl = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-iconv-1.19.1-1-any.pkg.tar.zst"
+            Sha256 = "9a18a6a62ec313d9f3c044ad33cc3e0788bbf9a984eb4495c377e849ecf30b29"
             DependsOn = @("mingw64-libiconv")
             PathDirs = @()
             EnvVars = @{}
