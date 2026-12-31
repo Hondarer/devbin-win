@@ -1151,7 +1151,8 @@ Describe "pip の部品の再インストールと更新" {
             Manifest = (New-TestManifest -Components @{ python = (New-TestManifestEntry -Files @("python3")) })
             Packages = @((New-TestPackage -ShortName "python" -DetectFiles @("python3\python.exe") -Extra @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "python3" }), (New-TestPipPackage "yamllint"), (New-TestPipPackage "mkdocs"))
         }
-        foreach ($name in @("yamllint", "mkdocs")) { Install-Component @fixture -ShortName $name -ScriptDir $installDir | Should Be $true }
+        # Should は合格の場合に値を出力し、関数の戻り値に混ざるため、使いません。
+        foreach ($name in @("yamllint", "mkdocs")) { if (-not (Install-Component @fixture -ShortName $name -ScriptDir $installDir)) { throw "導入に失敗しました: $name" } }
         return $fixture
     }
 
