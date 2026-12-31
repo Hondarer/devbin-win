@@ -77,16 +77,10 @@ function Get-PipDistInfoPaths {
         [string]$InstallDir
     )
 
-    # markitdown[all] のような追加機能の指定は、導入の記録の名前に含まれません。
-    $packageName = Get-NormalizedPipPackageName -Name (([string]$PackageConfig.PipPackage) -split '\[', 2)[0]
+    $packageName = [string]$PackageConfig.PipPackage
     foreach ($rootName in @(Get-ComponentRootDirectories -Paths @($PackageConfig.DetectFiles))) {
-        $sitePackages = Join-Path $rootName "Lib\site-packages"
-        $searchDir = Join-Path $InstallDir $sitePackages
-        if (-not (Test-Path -LiteralPath $searchDir -PathType Container)) { continue }
-        foreach ($directory in @(Get-ChildItem -LiteralPath $searchDir -Filter "*.dist-info" -Directory)) {
-            if ((Get-NormalizedPipPackageName -Name ($directory.Name -split '-')[0]) -eq $packageName) {
-                Join-Path $sitePackages $directory.Name
-            }
+        foreach ($path in @(Get-PipDistInfoDirectories -PythonDir (Join-Path $InstallDir $rootName) -PackageName $packageName)) {
+            Join-Path $rootName "Lib\site-packages\$(Split-Path $path -Leaf)"
         }
     }
 }
@@ -240,38 +234,62 @@ function Remove-ComponentPath {
     return $true
 }
 
-# パスの一覧のルート ディレクトリのうち、ファイルもリンクも残っていないものを削除します。
-# node_modules のようなルートには、利用者が npm -g で導入したパッケージや、npm link で作ったリンクなど、
-# どのコンポーネントの記録にもないものが残ることがあるため、1 つでもあれば残します。
-function Remove-EmptyRootDirectories {
-    param(
-        [string]$InstallDir,
-        [string[]]$Paths
-    )
-
-    foreach ($rootName in @(Get-ComponentRootDirectories -Paths $Paths)) {
-        $rootPath = Join-Path $InstallDir $rootName
-        if (-not (Test-Path -LiteralPath $rootPath -PathType Container)) { continue }
-        if ((Remove-DirectoryTree -Path $rootPath -OnlyIfEmpty).Success) {
-            Write-Host "    Removed directory: $rootName"
-        }
-    }
-}
-
-# 部品が空のまま作ったディレクトリ (導入の記録の emptyDirectories) を削除します。
-# 利用者やほかの部品のファイル、リンクが 1 つでも入っているものと、途中のディレクトリがリンクに置き換えられたものは残します。
+# 部品のファイルを削除した後に、空になったディレクトリを、下から順に削除します。導入先 ($InstallDir) 自体は残します。
+# 対象は、Files のファイルが入っていたディレクトリとその上位と、部品が空のまま作ったディレクトリ (導入の記録の emptyDirectories) です。
+# 中身が 1 つもない場合だけ削除します。利用者やほかの部品のファイル、リンク、もともとあった空のディレクトリが入っていれば残します。
+# ほかの部品が記録しているディレクトリと、リンクの先になるディレクトリも残します。
+# 空のディレクトリを削除しないと、pip が空の .dist-info を見て、導入済みと判断し、再インストールで何も導入しません。
+# 前の削除が途中で止まった場合にも取り除けるよう、Files には、すでにないファイルも指定できます。
 function Remove-ComponentEmptyDirectories {
     param(
+        [string]$ShortName,
         [string]$InstallDir,
-        [string[]]$Directories
+        [hashtable]$Manifest,
+        [string[]]$Files = @()
     )
 
-    foreach ($directory in @($Directories | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
-        $path = Join-Path $InstallDir $directory
-        if (-not (Resolve-ExistingPath -Path $path) -or (Get-PathLinks -RootPath $InstallDir -Paths @($path))) { continue }
-        if ((Remove-DirectoryTree -Path $path -OnlyIfEmpty).Success) {
-            Write-Host "    Removed directory: $directory"
+    $separators = [char[]]@('\', '/')
+    $directories = @{}
+    foreach ($file in $Files) {
+        $directory = ([string]$file).TrimEnd($separators)
+        while (($index = $directory.LastIndexOfAny($separators)) -gt 0) {
+            $directory = $directory.Substring(0, $index)
+            $key = ConvertTo-ComponentPathKey -Path $directory
+            if ($directories.ContainsKey($key)) { break }
+            $directories[$key] = $directory
         }
+    }
+    if ($Manifest.components.ContainsKey($ShortName)) {
+        foreach ($directory in @($Manifest.components[$ShortName].emptyDirectories | Where-Object { $_ })) {
+            $directories[(ConvertTo-ComponentPathKey -Path $directory)] = $directory
+        }
+    }
+    foreach ($name in @($Manifest.components.Keys | Where-Object { $_ -ne $ShortName })) {
+        foreach ($path in @(@($Manifest.components[$name].files) + @($Manifest.components[$name].emptyDirectories) | Where-Object { $_ })) {
+            # ほかの部品のファイルは多いため、時間のかかる関数を呼び出しません。ハッシュテーブルは大文字と小文字を区別しません。
+            $directories.Remove(([string]$path).Replace('/', '\').TrimEnd('\'))
+        }
+    }
+
+    $removed = @{}
+    $linkCache = @{}
+    # 下のディレクトリのパスは、必ず上位のディレクトリのパスより長くなります。
+    foreach ($key in @($directories.Keys | Sort-Object -Property Length -Descending)) {
+        $path = Join-Path $InstallDir $directories[$key]
+        $existingPath = Resolve-ExistingPath -Path $path
+        if (-not $existingPath -or -not [System.IO.Directory]::Exists($existingPath)) { continue }
+        if (Get-PathLinks -RootPath $InstallDir -Paths @($path) -IncludeSelf -Cache $linkCache) { continue }
+        try {
+            if ([System.IO.Directory]::EnumerateFileSystemEntries($existingPath).GetEnumerator().MoveNext()) { continue }
+        } catch {
+            continue
+        }
+        if ((Remove-DirectoryTree -Path $path -OnlyIfEmpty).Success) { $removed[$key] = $directories[$key] }
+    }
+    # 上位のディレクトリも削除した場合は、最も上のものだけを示します。
+    foreach ($key in @($removed.Keys | Sort-Object)) {
+        $index = $key.LastIndexOf('\')
+        if ($index -lt 0 -or -not $removed.ContainsKey($key.Substring(0, $index))) { Write-Host "    Removed directory: $($removed[$key])" }
     }
 }
 
@@ -295,13 +313,11 @@ function Remove-IncompleteComponentFiles {
     $componentData.files = @()
     $componentData.Remove("placementDirectory")
     $componentData.Remove("existingFiles")
-    $emptyDirectories = @($componentData.emptyDirectories | Where-Object { $_ })
-    if ($files.Count -eq 0 -and $emptyDirectories.Count -eq 0) { return }
+    if ($files.Count -eq 0 -and @($componentData.emptyDirectories | Where-Object { $_ }).Count -eq 0) { return }
     Write-Host "  導入の途中のファイルを削除中..."
     Remove-FontRegistrationsPointingToPath -Path @($files | ForEach-Object { Join-Path $InstallDir $_ })
     $componentData.files = @($files | Where-Object { -not (Remove-ComponentPath -Path (Join-Path $InstallDir $_) -Name $_ -Quiet) })
-    Remove-ComponentEmptyDirectories -InstallDir $InstallDir -Directories $emptyDirectories
-    Remove-EmptyRootDirectories -InstallDir $InstallDir -Paths $files
+    Remove-ComponentEmptyDirectories -ShortName $ShortName -InstallDir $InstallDir -Manifest $Manifest -Files $files
 }
 
 # インストール成果物を削除します。対象は Get-ComponentRemovalTargets の一覧です。
@@ -340,10 +356,7 @@ function Remove-ComponentInstalledFiles {
     }
 
     if (-not (Test-ComponentOfficialRooted -PackageConfig $PackageConfig)) {
-        if ($Manifest.components.ContainsKey($ShortName)) {
-            Remove-ComponentEmptyDirectories -InstallDir $InstallDir -Directories $Manifest.components[$ShortName].emptyDirectories
-        }
-        Remove-EmptyRootDirectories -InstallDir $InstallDir -Paths $Files
+        Remove-ComponentEmptyDirectories -ShortName $ShortName -InstallDir $InstallDir -Manifest $Manifest -Files (@($Files) + @($targets | ForEach-Object { $_.Name }))
     }
     return $true
 }

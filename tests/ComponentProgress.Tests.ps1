@@ -73,9 +73,9 @@ Describe "途中で強制的に終了した場合の続き" {
         $state = $global:DevbinTestRun.State
         $files = Get-ChildItem -LiteralPath $state -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($state.Length + 1) -replace '/', '\' } |
             Where-Object { $_ -notmatch "^bin\\packages\\|^environment\.txt$|manifest\.json$" } | Join-SortedText
-        # 配布物の空のフォルダー (名前は empty か exporter) です。
-        $emptyDirectories = Get-ChildItem -LiteralPath $state -Recurse -Directory -Force | Where-Object { $_.Name -in @("empty", "exporter") } |
-            ForEach-Object { $_.FullName.Substring($state.Length + 1) -replace '/', '\' } | Join-SortedText
+        # 公式の導入先 (home) のフォルダーは、ほかのツールと共有するため、空になっても残します。
+        $emptyDirectories = Get-ChildItem -LiteralPath (Join-Path $state "bin") -Recurse -Directory -Force | Where-Object { @(Get-ChildItem -LiteralPath $_.FullName -Force).Count -eq 0 } |
+            ForEach-Object { $_.FullName.Substring($state.Length + 1) -replace '/', '\' } | Where-Object { $_ -ne "bin\packages" } | Join-SortedText
         $environment = Get-TestEnvironment
         $components = (Read-Manifest -InstallDir (Join-Path $state "bin")).components
         $records = $components.Keys | ForEach-Object {
@@ -615,6 +615,13 @@ Describe "パッケージ定義のすべての部品の、置いたファイル�
         $index = [Array]::IndexOf($ArgumentList, "-TargetPath")
         $target = if ($index -ge 0) { $ArgumentList[$index + 1] } else { Split-Path $FilePath -Parent }
         if ($target -ne $global:DevbinTestInstallDir) { New-Item -ItemType File -Path (Join-Path $target "Lib\created.txt") -Force | Out-Null }
+        $package = $global:DevbinTestPackage
+        if ($package.ExtractStrategy -eq "PipInstall") {
+            foreach ($name in @($package.PipPackage -replace '\[.*$', '') + @($package.PipDependencies | Where-Object { $_ })) {
+                New-Item -ItemType File -Path (Join-Path $target "Lib\site-packages\$($name -replace '-', '_')-1.0.0.dist-info\RECORD") -Force | Out-Null
+            }
+            foreach ($file in $package.DetectFiles) { New-Item -ItemType File -Path (Join-Path $global:DevbinTestInstallDir $file) -Force | Out-Null }
+        }
         return 0
     }
     Mock Invoke-VsBuildToolsScript -ModuleName Devbin {
@@ -647,6 +654,8 @@ Describe "パッケージ定義のすべての部品の、置いたファイル�
                     foreach ($file in $existing) { New-Item -ItemType File -Path (Join-Path $installDir $file) -Force | Out-Null }
                     $listFiles = { @(Get-ChildItem -LiteralPath $installDir -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) -replace '/', '\' } | Where-Object { $_ -notmatch "manifest\.json$" }) }
                     $before = & $listFiles | Join-SortedText
+                    $listDirectories = { Get-ChildItem -LiteralPath $installDir -Recurse -Directory -Force | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) -replace '/', '\' } | Join-SortedText }
+                    $directoriesBefore = & $listDirectories
 
                     $manifest = New-TestManifest
                     $parameters = @{ ShortName = $package.ShortName; Packages = $packages; InstallDir = $installDir; ScriptDir = (Get-DevbinSubscriptsDir); Manifest = $manifest }
@@ -662,6 +671,7 @@ Describe "パッケージ定義のすべての部品の、置いたファイル�
                     if (-not $package.InstallRoot) {
                         Uninstall-Component @parameters -Force | Should Be $true
                         "$($package.ShortName): $(& $listFiles | Join-SortedText)" | Should Be "$($package.ShortName): $before"
+                        "$($package.ShortName): $(& $listDirectories)" | Should Be "$($package.ShortName): $directoriesBefore"
                     }
                     $checkedStrategies[$package.ExtractStrategy] = $true
                 } finally {

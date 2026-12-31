@@ -219,6 +219,7 @@ Export-ModuleMember -Function @(
     'Get-ExtractedSourcePath',
     'Resolve-PostExtractSourcePath',
     'Invoke-ExtractStrategy',
+    'Remove-EmptyPipDistInfo',
     'Invoke-PipInstallStrategy',
     'Invoke-NpmInstallStrategy',
     # Install

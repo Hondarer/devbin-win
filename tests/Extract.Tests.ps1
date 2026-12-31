@@ -667,6 +667,7 @@ Describe "Invoke-ExtractStrategy" {
         $workDir = New-TestDirectory
         $savedExitCode = $env:DEVBIN_TEST_EXIT_CODE
         try {
+            $env:DEVBIN_TEST_CREATE_FILE = Join-Path $workDir "bin\python\Lib\site-packages\demo-1.0.0.dist-info\RECORD"
             New-Item -ItemType Directory -Path (Join-Path $workDir "bin\python"), (Join-Path $workDir "packages\pip-packages") -Force | Out-Null
             New-TestConsoleCommand -Path (Join-Path $workDir "bin\python\python.exe")
             New-Item -ItemType File -Path (Join-Path $workDir "packages\pip-packages\demo-1.0.0-py3-none-any.whl") | Out-Null
@@ -681,7 +682,24 @@ Describe "Invoke-ExtractStrategy" {
                 if ($exitCode -ne 0) { $outcome.FailureMessage | Should Match "pip install.*終了コード 2" }
             }
         } finally {
+            Remove-Item Env:\DEVBIN_TEST_CREATE_FILE -ErrorAction SilentlyContinue
             $env:DEVBIN_TEST_EXIT_CODE = $savedExitCode
+            Remove-TestDirectory -Path $workDir
+        }
+    }
+
+    It "npm が成功で終わっても、検出用のファイルがなければ失敗とし、理由を返す" {
+        $workDir = New-TestDirectory
+        try {
+            New-Item -ItemType File -Path (Join-Path $workDir "npm.cmd"), (Join-Path $workDir "ready.cmd") | Out-Null
+            Mock Invoke-NpmInstallFromCache -ModuleName Devbin { return $true }
+            foreach ($name in @("missing.cmd", "ready.cmd")) {
+                $outcome = @{}
+                $pkg = New-TestPackage -ShortName "demo" -DetectFiles @($name) -Extra @{ ExtractStrategy = "NpmInstall"; NpmPackage = "demo" }
+                Invoke-ExtractStrategy -PackageConfig $pkg -BinDir $workDir -ScriptDir $workDir -PackagesDir $workDir -Outcome $outcome | Should Be ($name -eq "ready.cmd")
+                [string]$outcome.FailureMessage | Should Match $(if ($name -eq "ready.cmd") { "^$" } else { "missing\.cmd" })
+            }
+        } finally {
             Remove-TestDirectory -Path $workDir
         }
     }

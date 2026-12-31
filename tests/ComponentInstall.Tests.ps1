@@ -460,6 +460,65 @@ Describe "bin に利用者のファイルやリンクがある場合の更新と
         }
     }
 
+    It "ファイルを消して空になったフォルダーだけを消し、もともと空のフォルダー、利用者のファイル、リンクは残す" {
+        foreach ($action in @("Uninstall", "Retire")) {
+            $fixture = New-TestUserFixture
+            try {
+                $installDir = $fixture.InstallDir
+                New-TestFiles -Directory $installDir -Names @("cmake\Plugins\Exporter\user.dll")
+                New-TestArchive -Path (Join-Path $fixture.Root "packages\cmake-2.0.0.zip") -Entries @("cmake-2\bin\cmake.exe", "cmake-2\Template\a\b\c.html", "cmake-2\Template\a\d.html", "cmake-2\share\x\y.txt", "cmake-2\linked\z.txt", "cmake-2\Plugins\Exporter\Template\e.html")
+                $packages = @((New-TestCMakePackage -Version "2.0.0"))
+                $common = @{ ShortName = "cmake"; InstallDir = $installDir; Manifest = (New-TestManifest) }
+                Install-Component @common -Packages $packages -ScriptDir $fixture.ScriptDir | Should Be $true
+
+                New-Item -ItemType Directory -Path (Join-Path $installDir "cmake\share\mine"), (Join-Path $installDir "cmake\empty") | Out-Null
+                New-TestDirectoryLink -Path (Join-Path $installDir "cmake\linked\link") -Target (Join-Path $fixture.Root "project")
+                if ($action -eq "Uninstall") { Uninstall-Component @common -Packages $packages -Force | Should Be $true } else { Remove-RetiredComponent @common -Packages @() | Should Be $true }
+
+                Get-TestFileList -Path $installDir | Should Match "^(\.devbin-manifest\.json,)?cmake\\Plugins\\Exporter\\user\.dll$"
+                (@("Template", "share\x", "bin", "Plugins\Exporter\Template" | Where-Object { Test-Path -LiteralPath (Join-Path $installDir "cmake\$_") }) -join ",") | Should Be ""
+                foreach ($name in @("share\mine", "empty", "linked\link\user.js")) { Test-Path -LiteralPath (Join-Path $installDir "cmake\$name") | Should Be $true }
+            } finally {
+                $link = Join-Path $fixture.InstallDir "cmake\linked\link"
+                if (Test-Path -LiteralPath $link) { [System.IO.Directory]::Delete($link) }
+                Remove-TestDirectory -Path $fixture.Root
+            }
+        }
+    }
+
+    It "260 文字を超えるパスでも、空になったフォルダーを残さず、中断した削除の続きでも残さない" {
+        foreach ($interrupted in @($false, $true)) {
+            $fixture = New-TestUserFixture
+            try {
+                $prefix = if ($env:OS -eq "Windows_NT") { "\\?\" } else { "" }
+                $name = Join-Path (Join-Path "tool" ("d" * 100)) (Join-Path ("e" * 100) (Join-Path ("f" * 100) "long.txt"))
+                $path = "$prefix$(Join-Path $fixture.InstallDir $name)"
+                New-TestFiles -Directory $fixture.InstallDir -Names @("tool\user.txt")
+                [System.IO.Directory]::CreateDirectory($path.Substring(0, $path.Length - 9)) | Out-Null
+                if (-not $interrupted) { [System.IO.File]::WriteAllText($path, "x") }
+                $manifest = New-TestManifest -Components @{ tool = (New-TestManifestEntry -Files @($name)) }
+                Uninstall-Component -ShortName "tool" -Packages @((New-TestPackage -ShortName "tool")) -InstallDir $fixture.InstallDir -Manifest $manifest -Force | Should Be $true
+                (@(Get-ChildItem -LiteralPath (Join-Path $fixture.InstallDir "tool") | ForEach-Object { $_.Name }) -join ",") | Should Be "user.txt"
+            } finally {
+                Remove-DirectoryTree -Path (Join-Path $fixture.InstallDir "tool") | Out-Null
+                Remove-TestDirectory -Path $fixture.Root
+            }
+        }
+    }
+
+    It "ほかの部品が空のまま作ったフォルダーは、中のファイルを消して空になっても残す" {
+        $fixture = New-TestUserFixture
+        try {
+            New-TestFiles -Directory $fixture.InstallDir -Names @("tool\tool.exe", "tool\plugins\addon\a.dll")
+            $manifest = New-TestManifest -Components @{ tool = (New-TestManifestEntry -Files @("tool")); addon = (New-TestManifestEntry -Files @("tool\plugins\addon\a.dll")) }
+            $manifest.components["tool"].emptyDirectories = @("tool\plugins")
+            Uninstall-Component -ShortName "addon" -Packages @((New-TestPackage -ShortName "addon")) -InstallDir $fixture.InstallDir -Manifest $manifest -Force | Should Be $true
+            Get-TestDirectoryList -Path $fixture.InstallDir | Should Be "tool,tool\plugins"
+        } finally {
+            Remove-TestDirectory -Path $fixture.Root
+        }
+    }
+
     It "空のフォルダーの項目がない記録を読み、更新で空のフォルダーを作る" {
         $fixture = New-TestUserFixture
         try {
@@ -1036,6 +1095,194 @@ Describe "ファイルの記録がない pip の部品の削除" {
             }
         }
     }
+}
+
+Describe "pip の部品の再インストールと更新" {
+
+    $sitePackages = "python3\Lib\site-packages"
+
+    # pip と同じ判定をします。導入済みかは .dist-info のフォルダーの名前だけで決め、版を変えるときに RECORD がなければ失敗します。
+    $global:DevbinTestPip = {
+        param([string]$PythonDir, [string]$Name, [string]$Version)
+        if ($global:DevbinTestPipMode -eq "Skip") { return 0 }
+        $library = Join-Path $PythonDir "Lib\site-packages"
+        New-Item -ItemType Directory -Path $library -Force | Out-Null
+        $targets = @(@{ Name = $Name; Version = $Version })
+        if ($Name -ne "lonely") { $targets += @{ Name = "pathspec"; Version = "" }, @{ Name = "pyyaml"; Version = "" } }
+        $pending = @()
+        foreach ($target in $targets) {
+            $installed = Get-ChildItem -LiteralPath $library -Filter "$($target.Name)-*.dist-info" -Directory | Select-Object -First 1
+            if ($installed -and (-not $target.Version -or $installed.Name -eq "$($target.Name)-$($target.Version).dist-info")) { continue }
+            if ($installed -and -not (Test-Path -LiteralPath (Join-Path $installed.FullName "RECORD"))) { return 1 }
+            $pending += $target
+        }
+        foreach ($target in $pending) {
+            $info = "$($target.Name)-$(if ($target.Version) { $target.Version } else { '1.0.0' }).dist-info"
+            $names = @("$($target.Name)\__init__.py", "$info\METADATA", "$info\licenses\LICENSE") + @(if ($global:DevbinTestPipMode -ne "NoRecord") { "$info\RECORD" })
+            foreach ($file in $names) { New-Item -ItemType File -Path (Join-Path $library $file) -Force | Out-Null }
+            if ($target.Name -eq $Name -and $global:DevbinTestPipMode -ne "NoScript") { New-Item -ItemType File -Path (Join-Path $PythonDir "Scripts\$Name.exe") -Force | Out-Null }
+        }
+        return 0
+    }
+    Mock Invoke-ExternalCommand -ModuleName Devbin {
+        $name, $version = $ArgumentList[-1] -split "==", 2
+        return (& $global:DevbinTestPip -PythonDir (Split-Path $FilePath -Parent) -Name $name -Version $version)
+    }
+    Mock Test-PipCommand -ModuleName Devbin { return $true }
+    Mock Test-PipWheelPackages -ModuleName Devbin { return @() }
+    Mock Resolve-ComponentSource -ModuleName Devbin { return [PSCustomObject]@{ Success = $true; ArchiveFile = $null } }
+    Mock Get-ChangePlanMissingSources -ModuleName Devbin { }
+    Mock Sync-ComponentManagerPath -ModuleName Devbin { }
+    Mock Initialize-DevbinComponentStorage -ModuleName Devbin { @() }
+    Mock Remove-DevbinComponentStorage -ModuleName Devbin { @() }
+
+    function New-TestPipPackage {
+        param([string]$Name, [string]$Version = "1.0.0")
+        return (New-TestPackage -ShortName $Name -Version $Version -DependsOn @("python") -DetectFiles @("python3\Scripts\$Name.exe") -Extra @{ ExtractStrategy = "PipInstall"; PipPackage = $Name })
+    }
+
+    # yamllint、mkdocs の順に導入した環境です。共有する pathspec と pyyaml は、yamllint の記録にだけ入ります。
+    function New-TestPipFixture {
+        $global:DevbinTestPipMode = ""
+        $installDir = New-TestDirectory
+        New-Item -ItemType File -Path (Join-Path $installDir "python3\python.exe") -Force | Out-Null
+        $fixture = @{
+            InstallDir = $installDir
+            Manifest = (New-TestManifest -Components @{ python = (New-TestManifestEntry -Files @("python3")) })
+            Packages = @((New-TestPackage -ShortName "python" -DetectFiles @("python3\python.exe") -Extra @{ ExtractStrategy = "TargetDirectory"; TargetDirectory = "python3" }), (New-TestPipPackage "yamllint"), (New-TestPipPackage "mkdocs"))
+        }
+        foreach ($name in @("yamllint", "mkdocs")) { Install-Component @fixture -ShortName $name -ScriptDir $installDir | Should Be $true }
+        return $fixture
+    }
+
+    # 使える部品の名前を返します。本体と、依存する 2 つのパッケージがそろっている場合だけ使えます。
+    function Get-TestUsableNames {
+        param([string]$InstallDir)
+        $library = Join-Path $InstallDir $sitePackages
+        $missing = @("pathspec", "pyyaml" | Where-Object { -not (Test-Path -LiteralPath (Join-Path $library "$_\__init__.py")) })
+        return (@("yamllint", "mkdocs" | Where-Object { $missing.Count -eq 0 -and (Test-Path -LiteralPath (Join-Path $library "$_\__init__.py")) }) -join ",")
+    }
+
+    function Get-TestDistInfo {
+        param([string]$InstallDir)
+        return (Get-ChildItem -LiteralPath (Join-Path $InstallDir $sitePackages) -Filter "*.dist-info" -Directory | ForEach-Object { $_.Name -replace '\.dist-info$', '' } | Join-SortedText)
+    }
+
+    # 以前の版で再インストールした環境と同じく、ファイルだけを消し、フォルダーを残します。
+    function Clear-TestPipFiles {
+        param([hashtable]$Fixture, [string[]]$Names, [string]$ShortName)
+        foreach ($name in $Names) {
+            Get-ChildItem -LiteralPath (Join-Path $Fixture.InstallDir $sitePackages) -Directory | Where-Object { $_.Name -match "^$name(-|$)" } |
+                ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File } | ForEach-Object { [System.IO.File]::Delete($_.FullName) }
+        }
+        [System.IO.File]::Delete((Join-Path $Fixture.InstallDir "python3\Scripts\$ShortName.exe"))
+        $Fixture.Manifest.components[$ShortName].files = @()
+    }
+
+    It "1 つの部品だけを再インストールしても、その部品と、依存を共有する部品が使える" {
+        foreach ($name in @("yamllint", "mkdocs")) {
+            $fixture = New-TestPipFixture
+            try {
+                Update-Component @fixture -ShortName $name -ScriptDir $fixture.InstallDir | Should Be $true
+                Get-TestUsableNames -InstallDir $fixture.InstallDir | Should Be "yamllint,mkdocs"
+                Get-TestDistInfo -InstallDir $fixture.InstallDir | Should Be "mkdocs-1.0.0,pathspec-1.0.0,pyyaml-1.0.0,yamllint-1.0.0"
+            } finally {
+                Remove-TestDirectory -Path $fixture.InstallDir
+            }
+        }
+    }
+
+    It "版が上がる更新で、版の変わらない依存のパッケージも欠けない" {
+        $fixture = New-TestPipFixture
+        try {
+            $fixture.Packages[1] = New-TestPipPackage "yamllint" -Version "2.0.0"
+            Update-Component @fixture -ShortName "yamllint" -ScriptDir $fixture.InstallDir | Should Be $true
+            Get-TestUsableNames -InstallDir $fixture.InstallDir | Should Be "yamllint,mkdocs"
+            Get-TestDistInfo -InstallDir $fixture.InstallDir | Should Be "mkdocs-1.0.0,pathspec-1.0.0,pyyaml-1.0.0,yamllint-2.0.0"
+        } finally {
+            Remove-TestDirectory -Path $fixture.InstallDir
+        }
+    }
+
+    foreach ($version in @("1.0.0", "2.0.0")) {
+        foreach ($names in @(@("yamllint", "pathspec", "pyyaml"), @("pathspec", "pyyaml"))) {
+            It "空の .dist-info ($($names -join '、')) が残る環境を、要修復の適用で、依存のパッケージも含めて直す (版 $version)" {
+                $fixture = New-TestPipFixture
+                try {
+                    Clear-TestPipFiles -Fixture $fixture -Names @("yamllint", "pathspec", "pyyaml") -ShortName "yamllint"
+                    if ($names -notcontains "yamllint") { Remove-TestDirectory -Path (Join-Path $fixture.InstallDir "$sitePackages\yamllint-1.0.0.dist-info") }
+                    New-Item -ItemType Directory -Path (Join-Path $fixture.InstallDir "$sitePackages\mine") | Out-Null
+                    $fixture.Packages[1] = New-TestPipPackage "yamllint" -Version $version
+                    Get-TestUsableNames -InstallDir $fixture.InstallDir | Should Be ""
+
+                    $state = New-TestMenuState -Fixture $fixture
+                    "$($state.Statuses['yamllint']) $($state.Reinstall['yamllint'])" | Should Be "Broken True"
+                    (Invoke-TestMenuApply -State $state).Success | Should Be $true
+                    $state.Statuses["yamllint"] | Should Be "Installed"
+                    Get-TestUsableNames -InstallDir $fixture.InstallDir | Should Be "yamllint,mkdocs"
+                    Get-TestDistInfo -InstallDir $fixture.InstallDir | Should Be "mkdocs-1.0.0,pathspec-1.0.0,pyyaml-1.0.0,yamllint-$version"
+                    Test-Path -LiteralPath (Join-Path $fixture.InstallDir "$sitePackages\mine") | Should Be $true
+                } finally {
+                    Remove-TestDirectory -Path $fixture.InstallDir
+                }
+            }
+        }
+    }
+
+    It "依存を共有する部品を外した後に、残した部品を再インストールすると使える" {
+        $fixture = New-TestPipFixture
+        try {
+            Uninstall-Component @fixture -ShortName "yamllint" -Force | Should Be $true
+            Update-Component @fixture -ShortName "mkdocs" -ScriptDir $fixture.InstallDir | Should Be $true
+            Get-TestUsableNames -InstallDir $fixture.InstallDir | Should Be "mkdocs"
+            Get-TestDistInfo -InstallDir $fixture.InstallDir | Should Be "mkdocs-1.0.0,pathspec-1.0.0,pyyaml-1.0.0"
+        } finally {
+            Remove-TestDirectory -Path $fixture.InstallDir
+        }
+    }
+
+    It "pip が成功で終わっても、導入されていなければ失敗とし、理由を示して、導入済みと記録しない" {
+        foreach ($mode in @("Skip", "NoRecord", "NoScript")) {
+            $fixture = New-TestPipFixture
+            try {
+                $global:DevbinTestPipMode = $mode
+                $state = New-TestMenuState -Fixture $fixture
+                $state.Reinstall["yamllint"] = $true
+                $outcome = Invoke-TestMenuApply -State $state
+                $failed = @($outcome.Results | Where-Object { $_.Status -eq "Failed" })
+                (@($failed | ForEach-Object { $_.ShortName }) -join ",") | Should Be "yamllint"
+                $failed[0].Message | Should Match $(if ($mode -eq "NoScript") { "yamllint\.exe" } else { "RECORD.*yamllint" })
+                $state.Statuses["yamllint"] | Should Be "Broken"
+                $fixture.Manifest.components["yamllint"].inProgress | Should Be $true
+
+                $global:DevbinTestPipMode = ""
+                (Invoke-TestMenuApply -State $state).Success | Should Be $true
+                Get-TestUsableNames -InstallDir $fixture.InstallDir | Should Be "yamllint,mkdocs"
+            } finally {
+                $global:DevbinTestPipMode = ""
+                Remove-TestDirectory -Path $fixture.InstallDir
+            }
+        }
+    }
+
+    It "空の .dist-info を消すときに、リンクとその先を残す" {
+        $fixture = New-TestPipFixture
+        $target = New-TestDirectory
+        $library = Join-Path $fixture.InstallDir $sitePackages
+        try {
+            New-Item -ItemType Directory -Path (Join-Path $target "inner"), (Join-Path $library "old-1.0.dist-info\licenses") -Force | Out-Null
+            New-TestDirectoryLink -Path (Join-Path $library "linked-1.0.dist-info") -Target $target
+            Remove-EmptyPipDistInfo -PythonDir (Join-Path $fixture.InstallDir "python3")
+            Get-TestDistInfo -InstallDir $fixture.InstallDir | Should Be "linked-1.0,mkdocs-1.0.0,pathspec-1.0.0,pyyaml-1.0.0,yamllint-1.0.0"
+            Test-Path -LiteralPath (Join-Path $target "inner") | Should Be $true
+        } finally {
+            [System.IO.Directory]::Delete((Join-Path $library "linked-1.0.dist-info"))
+            Remove-TestDirectory -Path $fixture.InstallDir
+            Remove-TestDirectory -Path $target
+        }
+    }
+
+    Remove-Variable -Name DevbinTestState, DevbinTestFixture, DevbinTestPip, DevbinTestPipMode -Scope Global -ErrorAction SilentlyContinue
 }
 
 Describe "Update-Component" {

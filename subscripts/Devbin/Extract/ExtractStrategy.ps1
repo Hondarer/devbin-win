@@ -102,7 +102,7 @@ function Invoke-ExtractStrategy {
                 return Invoke-PipInstallStrategy -BinDir $BinDir -Config $PackageConfig -PackagesDir $PackagesDir -Packages $Packages -Outcome $Outcome
             }
             "NpmInstall" {
-                return Invoke-NpmInstallStrategy -BinDir $BinDir -Config $PackageConfig -PackagesDir $PackagesDir
+                return Invoke-NpmInstallStrategy -BinDir $BinDir -Config $PackageConfig -PackagesDir $PackagesDir -Outcome $Outcome
             }
             default {
                 Write-Host "    Unknown strategy: $strategy" -ForegroundColor Red

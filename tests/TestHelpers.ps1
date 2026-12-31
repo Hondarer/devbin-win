@@ -166,7 +166,7 @@ function New-TestArchive {
 }
 
 # 標準出力と標準エラーへ 1 行ずつ書き、環境変数 DEVBIN_TEST_EXIT_CODE の終了コードを返すコマンドを作ります。
-# DEVBIN_TEST_CREATE_FILE があれば、そのファイルを作ります。python.exe の代わりにも使えるよう、-c はソースの展開の結果だけをまね、-m pip download は何もせずに成功します。
+# DEVBIN_TEST_CREATE_FILE があれば、そのファイルを作ります (複数は | で区切ります)。python.exe の代わりにも使えるよう、-c はソースの展開の結果だけをまね、-m pip download は何もせずに成功します。
 function New-TestConsoleCommand {
     param([string]$Path)
 
@@ -184,7 +184,10 @@ public static class $className {
         System.Console.WriteLine("stdout line");
         System.Console.Error.WriteLine("stderr line");
         string file = System.Environment.GetEnvironmentVariable("DEVBIN_TEST_CREATE_FILE");
-        if (!string.IsNullOrEmpty(file)) { System.IO.File.WriteAllText(file, "x"); }
+        foreach (string path in (file ?? "").Split(new char[] { '|' }, System.StringSplitOptions.RemoveEmptyEntries)) {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+            System.IO.File.WriteAllText(path, "x");
+        }
         return int.Parse(System.Environment.GetEnvironmentVariable("DEVBIN_TEST_EXIT_CODE"));
     }
 }
@@ -195,7 +198,7 @@ public static class $className {
             'if [ "$1" = -c ]; then mkdir -p "$4/pip-1/src"; exit 0; fi'
             'if [ "$3" = download ]; then exit 0; fi'
             'echo "stdout line"; echo "stderr line" >&2'
-            'if [ -n "$DEVBIN_TEST_CREATE_FILE" ]; then echo x > "$DEVBIN_TEST_CREATE_FILE"; fi'
+            'IFS="|"; for f in $DEVBIN_TEST_CREATE_FILE; do mkdir -p "$(dirname "$f")"; echo x > "$f"; done'
             'exit $DEVBIN_TEST_EXIT_CODE'
         )
         [System.IO.File]::WriteAllText($Path, ($lines -join "`n") + "`n")

@@ -52,6 +52,7 @@ subscripts/Devbin/Extract/
 - `PostSetupScript` が 0 以外の終了コードを返した。
 - `ArchiveIncludePaths` に書いたパスのファイルが、配布物に 1 つもない。
 - `PostExtract` の `CopyFiles` で指定したファイルがない、またはコピーできない。
+- PipInstall と NpmInstall で、コマンドが成功で終わっても、`DetectFiles` のファイルがない。
 
 失敗した後の扱いは、[Setup-Bin.ps1 設計書](./setup-bin-design.md#導入の失敗) を参照してください。
 
@@ -879,8 +880,10 @@ Visual Studio Build Tools
 
 1. Python の `TargetDirectory` (現行は `python3`) 配下の `python.exe` を特定
 2. `packages\pip-packages\` に `PipPackage` と `PipDependencies` の wheel が揃っていることを確認
-3. `--no-index --find-links` でオフラインインストール
-4. wheel が不足している場合は PyPI へ直接フォールバックせずエラー終了
+3. wheel が不足している場合は PyPI へ直接フォールバックせずエラー終了
+4. `Lib\site-packages` の `.dist-info` のうち、ファイルが 1 つもないものを削除 (pip は、名前だけで導入済みと判断し、導入を省くため)
+5. `--no-index --find-links` でオフラインインストール
+6. `PipPackage` と `PipDependencies` の `.dist-info` に `RECORD` があることと、`DetectFiles` のファイルがあることを確認
 
 #### オフライン対応
 
@@ -930,7 +933,7 @@ devbin-win のインストール先 (`$BinDir`) を npm のグローバル prefi
 2. `packages\npm-packages\<ShortName>` のマニフェストが定義 (本体、版、`NpmDependencies`) と一致し、npm のキャッシュがそろっていることを確認
 3. npm のキャッシュを一時ディレクトリへ複製 (npm はオフラインでもキャッシュへ書き込むため)
 4. `npm install -g --prefix $BinDir --offline --cache <複製> <package spec>` を実行
-5. `$BinDir\node_modules\<NpmPackage>` の版が定義と一致することを確認
+5. `$BinDir\node_modules\<NpmPackage>` の版が定義と一致することと、`DetectFiles` のファイルがあることを確認
 6. 要求したパッケージのディレクトリ (`node_modules\<パッケージ>`) を所有パスとしてマニフェストへ記録
 
 アンインストールは `npm uninstall -g --prefix $BinDir` で、本体と `NpmDependencies` のパッケージを削除します。

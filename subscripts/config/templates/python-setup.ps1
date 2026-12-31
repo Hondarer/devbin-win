@@ -179,6 +179,9 @@ with tarfile.open(archive_path, 'r:gz') as archive:
         }
         Write-Host "Temporarily added pip source path to embedded Python search paths"
 
+        # 利用者のファイルがあるディレクトリへ導入した場合に、残っていることがあります。
+        Remove-EmptyPipDistInfo -PythonDir $TargetPath
+
         # pip-packages ディレクトリが存在する場合はオフラインインストールを実行
         $pipPackagesDir = $devbinContext.PipPackagesDir
         $corePackages = @(Get-PipWheelPackageNames -IncludeCorePackages)

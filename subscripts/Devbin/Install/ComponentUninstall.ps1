@@ -234,8 +234,7 @@ function Remove-RetiredComponent {
         return $false
     }
 
-    Remove-ComponentEmptyDirectories -InstallDir $InstallDir -Directories $componentData.emptyDirectories
-    Remove-EmptyRootDirectories -InstallDir $InstallDir -Paths $removalPaths
+    Remove-ComponentEmptyDirectories -ShortName $ShortName -InstallDir $InstallDir -Manifest $Manifest -Files ($files + $removalPaths)
 
     # 値が記録のままで、ほかの部品の記録にない環境変数だけを削除します。
     $otherEnvNames = @($otherNames | ForEach-Object { if ($Manifest.components[$_].envVars) { $Manifest.components[$_].envVars.Keys } })

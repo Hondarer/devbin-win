@@ -1586,7 +1586,7 @@ Describe "Invoke-ComponentChangePlan の展開した後の失敗" {
         foreach ($name in @("flat", "sub")) { New-TestArchive -Path (Join-Path $installDir "packages\$name-1.0.0.zip") -Entries @("$name-1.0.0\bin\$name.exe", "$name-1.0.0\bin\shared\$name.dll") }
         New-Item -ItemType File -Path (Join-Path $installDir "packages\pip-packages\demo-1.0.0-py3-none-any.whl"), (Join-Path $installDir "packages\child-1.0.0.zip"), (Join-Path $installDir "shared\user.txt"), (Join-Path $installDir "python3\user.txt") | Out-Null
         New-TestConsoleCommand -Path (Join-Path $installDir "python3\python.exe")
-        $env:DEVBIN_TEST_CREATE_FILE = Join-Path $installDir "python3\Scripts\demo.exe"
+        $env:DEVBIN_TEST_CREATE_FILE = @("Scripts\demo.exe", "Lib\site-packages\demo-1.0.0.dist-info\RECORD" | ForEach-Object { Join-Path $installDir "python3\$_" }) -join "|"
         return @{
             Root = $root; InstallDir = $installDir
             Manifest = (New-TestManifest -Components @{ python = (New-TestManifestEntry -Files @("python3")) })
